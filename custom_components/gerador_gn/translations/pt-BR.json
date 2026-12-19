@@ -1,0 +1,151 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Placa GN",
+        "description": "Conversor serial-Ethernet ligado à placa, em modo TCP Server.",
+        "data": {
+          "host": "IP do conversor",
+          "port": "Porta",
+          "password": "Senha da placa (8 caracteres)",
+          "modo": "Modo"
+        }
+      },
+      "reconfigure": {
+        "title": "Placa GN",
+        "description": "Sem teste ao vivo: se algo estiver errado, a integração fica tentando de novo e o log mostra o motivo.",
+        "data": {
+          "host": "IP do conversor",
+          "port": "Porta",
+          "password": "Senha da placa (8 caracteres)",
+          "modo": "Modo"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "A placa não respondeu pelo conversor.",
+      "invalid_auth": "A placa recusou a senha.",
+      "password_length": "A senha tem 8 caracteres."
+    },
+    "abort": {
+      "already_configured": "Este conversor já está configurado.",
+      "reconfigure_successful": "Configuração atualizada."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "bateria": {
+        "name": "Bateria"
+      },
+      "horimetro": {
+        "name": "Horímetro"
+      },
+      "erro": {
+        "name": "Erro",
+        "state": {
+          "sem_erro": "Sem erro",
+          "verifique_gerador": "Verifique o gerador",
+          "alerta_oleo": "Alerta de óleo",
+          "bateria_baixa": "Bateria abaixo de 8 V",
+          "temperatura": "Temperatura do gerador",
+          "desconhecido": "Desconhecido"
+        }
+      },
+      "alimentacao": {
+        "name": "Alimentação da carga",
+        "state": {
+          "rede": "Rede",
+          "gerador": "Gerador",
+          "sem_alimentacao": "Sem alimentação"
+        }
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "retardo_partida": {
+        "name": "Retardo de partida"
+      },
+      "motor_arranque": {
+        "name": "Tempo do motor de arranque"
+      },
+      "aquecimento": {
+        "name": "Aquecimento"
+      },
+      "numero_partidas": {
+        "name": "Número de partidas"
+      },
+      "retorno_rede": {
+        "name": "Tempo de retorno da rede"
+      },
+      "retardo_desligar": {
+        "name": "Retardo para desligar"
+      },
+      "intervalo_testes": {
+        "name": "Intervalo entre testes"
+      },
+      "tempo_teste": {
+        "name": "Tempo de teste"
+      },
+      "afogador": {
+        "name": "Tempo do afogador"
+      }
+    },
+    "binary_sensor": {
+      "ligado": {
+        "name": "Ligado"
+      },
+      "rede_externa": {
+        "name": "Rede externa"
+      },
+      "carga_na_rede": {
+        "name": "Carga na rede"
+      },
+      "resfriamento": {
+        "name": "Resfriamento"
+      },
+      "modo_automatico": {
+        "name": "Modo automático"
+      },
+      "falha": {
+        "name": "Falha"
+      }
+    },
+    "number": {
+      "retardo_partida_ajuste": {
+        "name": "Retardo de partida (ajuste)"
+      },
+      "motor_arranque_ajuste": {
+        "name": "Tempo do motor de arranque (ajuste)"
+      },
+      "aquecimento_ajuste": {
+        "name": "Aquecimento (ajuste)"
+      },
+      "numero_partidas_ajuste": {
+        "name": "Número de partidas (ajuste)"
+      },
+      "retorno_rede_ajuste": {
+        "name": "Tempo de retorno da rede (ajuste)"
+      },
+      "retardo_desligar_ajuste": {
+        "name": "Retardo para desligar (ajuste)"
+      },
+      "intervalo_testes_ajuste": {
+        "name": "Intervalo entre testes (ajuste)"
+      },
+      "tempo_teste_ajuste": {
+        "name": "Tempo de teste (ajuste)"
+      },
+      "afogador_ajuste": {
+        "name": "Tempo do afogador (ajuste)"
+      }
+    }
+  },
+  "selector": {
+    "modo": {
+      "options": {
+        "http": "Direto: a placa responde HTTP (firmware com expansão Ethernet, 9600 8N1)",
+        "esp8266": "Alternativa: placa com firmware Wi-Fi, a integração faz o papel do ESP8266 (19200 8N1)"
+      }
+    }
+  }
+}

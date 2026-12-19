@@ -1,0 +1,151 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "GN board",
+        "description": "Serial-to-Ethernet converter wired to the board, in TCP Server mode.",
+        "data": {
+          "host": "Converter IP",
+          "port": "Port",
+          "password": "Board password (8 characters)",
+          "modo": "Mode"
+        }
+      },
+      "reconfigure": {
+        "title": "GN board",
+        "description": "No live test: if something is wrong, the integration keeps retrying and the log says why.",
+        "data": {
+          "host": "Converter IP",
+          "port": "Port",
+          "password": "Board password (8 characters)",
+          "modo": "Mode"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The board did not answer through the converter.",
+      "invalid_auth": "The board rejected the password.",
+      "password_length": "The password has 8 characters."
+    },
+    "abort": {
+      "already_configured": "This converter is already configured.",
+      "reconfigure_successful": "Configuration updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "bateria": {
+        "name": "Battery"
+      },
+      "horimetro": {
+        "name": "Hour meter"
+      },
+      "erro": {
+        "name": "Error",
+        "state": {
+          "sem_erro": "No error",
+          "verifique_gerador": "Check generator",
+          "alerta_oleo": "Oil alert",
+          "bateria_baixa": "Battery below 8 V",
+          "temperatura": "Generator temperature",
+          "desconhecido": "Unknown"
+        }
+      },
+      "alimentacao": {
+        "name": "Load supply",
+        "state": {
+          "rede": "Grid",
+          "gerador": "Generator",
+          "sem_alimentacao": "No supply"
+        }
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "retardo_partida": {
+        "name": "Start delay"
+      },
+      "motor_arranque": {
+        "name": "Cranking time"
+      },
+      "aquecimento": {
+        "name": "Warm-up"
+      },
+      "numero_partidas": {
+        "name": "Start attempts"
+      },
+      "retorno_rede": {
+        "name": "Grid return time"
+      },
+      "retardo_desligar": {
+        "name": "Stop delay"
+      },
+      "intervalo_testes": {
+        "name": "Test interval"
+      },
+      "tempo_teste": {
+        "name": "Test duration"
+      },
+      "afogador": {
+        "name": "Choke time"
+      }
+    },
+    "binary_sensor": {
+      "ligado": {
+        "name": "Running"
+      },
+      "rede_externa": {
+        "name": "Grid present"
+      },
+      "carga_na_rede": {
+        "name": "Load on grid"
+      },
+      "resfriamento": {
+        "name": "Cooling down"
+      },
+      "modo_automatico": {
+        "name": "Automatic mode"
+      },
+      "falha": {
+        "name": "Fault"
+      }
+    },
+    "number": {
+      "retardo_partida_ajuste": {
+        "name": "Start delay (set)"
+      },
+      "motor_arranque_ajuste": {
+        "name": "Cranking time (set)"
+      },
+      "aquecimento_ajuste": {
+        "name": "Warm-up (set)"
+      },
+      "numero_partidas_ajuste": {
+        "name": "Start attempts (set)"
+      },
+      "retorno_rede_ajuste": {
+        "name": "Grid return time (set)"
+      },
+      "retardo_desligar_ajuste": {
+        "name": "Stop delay (set)"
+      },
+      "intervalo_testes_ajuste": {
+        "name": "Test interval (set)"
+      },
+      "tempo_teste_ajuste": {
+        "name": "Test duration (set)"
+      },
+      "afogador_ajuste": {
+        "name": "Choke time (set)"
+      }
+    }
+  },
+  "selector": {
+    "modo": {
+      "options": {
+        "http": "Direct: the board answers HTTP (Ethernet expansion firmware, 9600 8N1)",
+        "esp8266": "Alternative: Wi-Fi firmware board, the integration plays the ESP8266 (19200 8N1)"
+      }
+    }
+  }
+}
