@@ -88,6 +88,20 @@
       },
       "afogador": {
         "name": "Choke time"
+      },
+      "fase": {
+        "name": "Phase",
+        "state": {
+          "espera": "Standby",
+          "partida": "Starting",
+          "aquecendo": "Warming up",
+          "ligado": "Running",
+          "retorno_rede": "Grid returned",
+          "resfriando": "Cooling down",
+          "teste": "Testing",
+          "sem_rede_manual": "No grid (manual)",
+          "alarme": "Alarm"
+        }
       }
     },
     "binary_sensor": {

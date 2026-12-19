@@ -69,6 +69,23 @@ class GnStatus:
         return self.raw[21]
 
     @property
+    def phase(self) -> str:
+        """Momento do ciclo da placa, deduzido das saídas do status."""
+        if self.error_code != 0:
+            return "alarme"
+        if self.cooling:
+            return "resfriando"
+        if self.running:
+            if not self.load_on_grid:
+                # carga no gerador; se a rede já voltou, a placa está contando o retorno
+                return "retorno_rede" if self.grid else "ligado"
+            # gerador girando com a carga ainda na rede
+            return "teste" if self.grid else "aquecendo"
+        if not self.grid:
+            return "partida" if self.automatic else "sem_rede_manual"
+        return "espera"
+
+    @property
     def supply(self) -> str:
         if self.load_on_grid and self.grid:
             return "rede"

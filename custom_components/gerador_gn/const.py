@@ -6,7 +6,7 @@ DEFAULT_PORT = 1351
 CONF_MODE = "modo"
 MODE_HTTP = "http"  # placa responde HTTP sozinha (firmware com expansão Ethernet)
 MODE_ESP = "esp8266"  # alternativa: firmware Wi-Fi, a integração faz o papel do ESP8266
-SCAN_INTERVAL = timedelta(seconds=30)
+SCAN_INTERVAL = timedelta(seconds=10)
 
 # posição no status, código GMxx, nome, ícone
 TIMERS = [
