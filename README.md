@@ -14,12 +14,10 @@ Dois modos, escolhidos na configuração:
 
 ## O que aparece
 
-Um dispositivo "Gerador" com:
+Um dispositivo "Gerador", lido a cada 10 s, só com o que a placa informa:
 
 - Bateria (V), horímetro (h), erro, alimentação da carga (rede, gerador ou sem alimentação)
   e firmware
-- Fase do ciclo: em espera, partida, aquecendo, ligado, rede voltou, resfriando, em teste,
-  sem rede (manual) ou alarme. A fase é deduzida das saídas do status, lido a cada 10 s
 - Ligado, rede externa, carga na rede, resfriamento, modo automático e falha
 - Os 9 tempos programáveis da tela "CONF. GERADOR" do app, como sensores de diagnóstico
 - Os mesmos 9 tempos como campos editáveis (GM01 a GM09). Eles vêm **desativados**: ative

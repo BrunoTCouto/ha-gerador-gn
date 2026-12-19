@@ -48,14 +48,6 @@ SENSORS = [
         value=lambda s: s.error,
     ),
     GnSensorDescription(
-        key="fase",
-        icon="mdi:engine",
-        device_class=SensorDeviceClass.ENUM,
-        options=["espera", "partida", "aquecendo", "ligado", "retorno_rede", "resfriando",
-                 "teste", "sem_rede_manual", "alarme"],
-        value=lambda s: s.phase,
-    ),
-    GnSensorDescription(
         key="alimentacao",
         icon="mdi:transmission-tower",
         device_class=SensorDeviceClass.ENUM,

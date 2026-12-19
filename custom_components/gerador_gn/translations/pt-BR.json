@@ -88,20 +88,6 @@
       },
       "afogador": {
         "name": "Tempo do afogador"
-      },
-      "fase": {
-        "name": "Fase",
-        "state": {
-          "espera": "Em espera",
-          "partida": "Partida",
-          "aquecendo": "Aquecendo",
-          "ligado": "Ligado",
-          "retorno_rede": "Rede voltou",
-          "resfriando": "Resfriando",
-          "teste": "Em teste",
-          "sem_rede_manual": "Sem rede (manual)",
-          "alarme": "Alarme"
-        }
       }
     },
     "binary_sensor": {
