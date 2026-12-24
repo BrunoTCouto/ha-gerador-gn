@@ -7,29 +7,55 @@
         "data": {
           "host": "IP do conversor",
           "port": "Porta",
-          "password": "Senha da placa (8 caracteres)",
+          "password": "Senha da placa",
           "modo": "Modo"
+        },
+        "data_description": {
+          "host": "Endereço do conversor serial-Ethernet.",
+          "port": "Porta do TCP Server configurada no conversor.",
+          "password": "8 letras ou números. A senha de fábrica é 00000000.",
+          "modo": "Depende do firmware da placa. O controle remoto só funciona no modo direto."
         }
       },
       "reconfigure": {
         "title": "Placa GN",
-        "description": "Sem teste ao vivo: se algo estiver errado, a integração fica tentando de novo e o log mostra o motivo.",
+        "description": "Os dados novos são testados antes de salvar. A leitura para por alguns segundos.",
         "data": {
           "host": "IP do conversor",
           "port": "Porta",
-          "password": "Senha da placa (8 caracteres)",
+          "password": "Senha da placa",
           "modo": "Modo"
+        },
+        "data_description": {
+          "host": "Endereço do conversor serial-Ethernet.",
+          "port": "Porta do TCP Server configurada no conversor.",
+          "password": "Deixe em branco para manter a atual.",
+          "modo": "Depende do firmware da placa. O controle remoto só funciona no modo direto."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Senha da placa",
+        "description": "A placa recusou a senha salva.",
+        "data": {
+          "password": "Senha da placa"
+        },
+        "data_description": {
+          "password": "8 letras ou números. A senha de fábrica é 00000000."
         }
       }
     },
     "error": {
       "cannot_connect": "A placa não respondeu pelo conversor.",
       "invalid_auth": "A placa recusou a senha.",
-      "password_length": "A senha tem 8 caracteres."
+      "invalid_host": "Use só o IP ou o nome, sem http:// nem porta.",
+      "invalid_password": "A senha tem 8 letras ou números.",
+      "address_in_use": "Outra entrada já usa este endereço e porta.",
+      "entry_busy": "A integração ainda está carregando. Tente de novo em alguns segundos."
     },
     "abort": {
       "already_configured": "Este conversor já está configurado.",
-      "reconfigure_successful": "Configuração atualizada."
+      "reconfigure_successful": "Configuração atualizada.",
+      "reauth_successful": "Senha atualizada."
     }
   },
   "entity": {
@@ -48,7 +74,8 @@
           "alerta_oleo": "Alerta de óleo",
           "bateria_baixa": "Bateria abaixo de 8 V",
           "temperatura": "Temperatura do gerador",
-          "desconhecido": "Desconhecido"
+          "desconhecido": "Desconhecido",
+          "nao_desligou": "Gerador não desligou"
         }
       },
       "alimentacao": {
@@ -88,6 +115,43 @@
       },
       "afogador": {
         "name": "Tempo do afogador"
+      },
+      "atraso_falta_energia": {
+        "name": "Atraso na falta de energia"
+      },
+      "ciclo_ligado": {
+        "name": "Ciclo ligado"
+      },
+      "ciclo_desligado": {
+        "name": "Ciclo desligado"
+      },
+      "uso_desde_abastecimento": {
+        "name": "Uso desde o abastecimento"
+      },
+      "combustivel_estimado": {
+        "name": "Combustível estimado"
+      },
+      "programacao": {
+        "name": "Programação",
+        "state": {
+          "nenhuma": "Nenhuma",
+          "partida": "Partida programada",
+          "bloqueio": "Bloqueio"
+        },
+        "state_attributes": {
+          "dias": {
+            "name": "Dias"
+          },
+          "inicio": {
+            "name": "Início"
+          },
+          "fim": {
+            "name": "Fim"
+          }
+        }
+      },
+      "desvio_relogio": {
+        "name": "Desvio do relógio da placa"
       }
     },
     "binary_sensor": {
@@ -108,6 +172,9 @@
       },
       "falha": {
         "name": "Falha"
+      },
+      "modo_remoto": {
+        "name": "Modo remoto"
       }
     },
     "number": {
@@ -137,6 +204,47 @@
       },
       "afogador_ajuste": {
         "name": "Tempo do afogador (ajuste)"
+      },
+      "atraso_falta_energia_ajuste": {
+        "name": "Atraso na falta de energia (ajuste)"
+      },
+      "ciclo_ligado_ajuste": {
+        "name": "Ciclo ligado (ajuste)"
+      },
+      "ciclo_desligado_ajuste": {
+        "name": "Ciclo desligado (ajuste)"
+      }
+    },
+    "button": {
+      "ligar": {
+        "name": "Ligar"
+      },
+      "desligar": {
+        "name": "Desligar"
+      },
+      "passar_carga_para_rede": {
+        "name": "Passar carga para a rede"
+      },
+      "passar_carga_para_gerador": {
+        "name": "Passar carga para o gerador"
+      },
+      "voltar_ao_automatico": {
+        "name": "Voltar ao automático"
+      },
+      "mudar_para_manual": {
+        "name": "Mudar para manual"
+      },
+      "limpar_falha": {
+        "name": "Limpar falha"
+      },
+      "tanque_cheio": {
+        "name": "Tanque cheio"
+      },
+      "acertar_relogio": {
+        "name": "Acertar relógio da placa"
+      },
+      "zerar_horimetro": {
+        "name": "Zerar horímetro"
       }
     }
   },
@@ -145,6 +253,119 @@
       "options": {
         "http": "Direto: a placa responde HTTP (firmware com expansão Ethernet, 9600 8N1)",
         "esp8266": "Alternativa: placa com firmware Wi-Fi, a integração faz o papel do ESP8266 (19200 8N1)"
+      }
+    },
+    "tipo_programacao": {
+      "options": {
+        "nenhuma": "Nenhuma",
+        "partida": "Partida programada",
+        "bloqueio": "Bloqueio"
+      }
+    },
+    "dias": {
+      "options": {
+        "dom": "Domingo",
+        "seg": "Segunda",
+        "ter": "Terça",
+        "qua": "Quarta",
+        "qui": "Quinta",
+        "sex": "Sexta",
+        "sab": "Sábado"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opções do gerador",
+        "data": {
+          "controle": "Permitir controle remoto",
+          "capacidade_tanque": "Capacidade do tanque",
+          "consumo_hora": "Consumo por hora"
+        },
+        "data_description": {
+          "controle": "Cria os botões de ligar, desligar, carga e modo. Só no modo direto. Ligar ou mudar a carga pelo Home Assistant tira a placa do automático: ela fica em modo remoto até você usar Voltar ao automático.",
+          "capacidade_tanque": "Com o consumo, ativa o sensor de combustível estimado.",
+          "consumo_hora": "Com a capacidade, ativa o sensor de combustível estimado."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth": {
+      "message": "A placa recusou a senha."
+    },
+    "communication": {
+      "message": "Não deu para ler a placa: {error}"
+    },
+    "busy": {
+      "message": "Outro comando ainda está em andamento. Aguarde."
+    },
+    "control_disabled": {
+      "message": "O controle remoto está desligado nas opções da integração."
+    },
+    "needs_automatic": {
+      "message": "O gerador precisa estar no modo automático ou remoto."
+    },
+    "cooling": {
+      "message": "O gerador está resfriando. Aguarde."
+    },
+    "already_running": {
+      "message": "O gerador já está ligado."
+    },
+    "not_running": {
+      "message": "O gerador não está ligado."
+    },
+    "load_on_generator": {
+      "message": "A casa está no gerador. Passe a carga para a rede antes de desligar."
+    },
+    "no_fault": {
+      "message": "A placa não tem falha para limpar."
+    },
+    "stop_before_automatic": {
+      "message": "Passe a carga para a rede e desligue o gerador antes de voltar ao automático."
+    },
+    "automatic_not_confirmed": {
+      "message": "ATENÇÃO: a placa não confirmou o modo automático e pode estar em manual ou remoto. Em manual o gerador não parte na falta de energia."
+    },
+    "invalid_program": {
+      "message": "Escolha pelo menos um dia e horários de início e fim diferentes."
+    },
+    "program_not_confirmed": {
+      "message": "A placa ficou com uma programação diferente da enviada."
+    },
+    "entry_not_loaded": {
+      "message": "O gerador não está carregado."
+    },
+    "unconfirmed": {
+      "message": "O pedido saiu, mas a placa não confirmou. Ele pode ter sido executado: confira o gerador antes de tentar de novo."
+    }
+  },
+  "services": {
+    "definir_programacao": {
+      "name": "Definir programação",
+      "description": "Grava a programação da placa. Ela aceita uma por vez: partida programada ou bloqueio. No bloqueio o gerador não parte, nem na falta de energia.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Gerador",
+          "description": "Qual placa programar."
+        },
+        "tipo": {
+          "name": "Tipo",
+          "description": "Nenhuma desliga a programação."
+        },
+        "dias": {
+          "name": "Dias",
+          "description": "Dias da semana."
+        },
+        "inicio": {
+          "name": "Início",
+          "description": "Quando liga ou bloqueia o gerador."
+        },
+        "fim": {
+          "name": "Fim",
+          "description": "Quando desliga ou desbloqueia o gerador."
+        }
       }
     }
   }

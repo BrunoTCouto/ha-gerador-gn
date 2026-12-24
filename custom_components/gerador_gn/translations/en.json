@@ -7,29 +7,55 @@
         "data": {
           "host": "Converter IP",
           "port": "Port",
-          "password": "Board password (8 characters)",
+          "password": "Board password",
           "modo": "Mode"
+        },
+        "data_description": {
+          "host": "Address of the serial-to-Ethernet converter.",
+          "port": "TCP Server port set on the converter.",
+          "password": "8 letters or numbers. The factory password is 00000000.",
+          "modo": "Depends on the board firmware. Remote control only works in direct mode."
         }
       },
       "reconfigure": {
         "title": "GN board",
-        "description": "No live test: if something is wrong, the integration keeps retrying and the log says why.",
+        "description": "The new data is tested before saving. Readings pause for a few seconds.",
         "data": {
           "host": "Converter IP",
           "port": "Port",
-          "password": "Board password (8 characters)",
+          "password": "Board password",
           "modo": "Mode"
+        },
+        "data_description": {
+          "host": "Address of the serial-to-Ethernet converter.",
+          "port": "TCP Server port set on the converter.",
+          "password": "Leave blank to keep the current one.",
+          "modo": "Depends on the board firmware. Remote control only works in direct mode."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Board password",
+        "description": "The board rejected the saved password.",
+        "data": {
+          "password": "Board password"
+        },
+        "data_description": {
+          "password": "8 letters or numbers. The factory password is 00000000."
         }
       }
     },
     "error": {
       "cannot_connect": "The board did not answer through the converter.",
       "invalid_auth": "The board rejected the password.",
-      "password_length": "The password has 8 characters."
+      "invalid_host": "Use only the IP or host name, without http:// or port.",
+      "invalid_password": "The password has 8 letters or numbers.",
+      "address_in_use": "Another entry already uses this address and port.",
+      "entry_busy": "The integration is still loading. Try again in a few seconds."
     },
     "abort": {
       "already_configured": "This converter is already configured.",
-      "reconfigure_successful": "Configuration updated."
+      "reconfigure_successful": "Configuration updated.",
+      "reauth_successful": "Password updated."
     }
   },
   "entity": {
@@ -48,7 +74,8 @@
           "alerta_oleo": "Oil alert",
           "bateria_baixa": "Battery below 8 V",
           "temperatura": "Generator temperature",
-          "desconhecido": "Unknown"
+          "desconhecido": "Unknown",
+          "nao_desligou": "Generator did not stop"
         }
       },
       "alimentacao": {
@@ -88,6 +115,43 @@
       },
       "afogador": {
         "name": "Choke time"
+      },
+      "atraso_falta_energia": {
+        "name": "Outage delay"
+      },
+      "ciclo_ligado": {
+        "name": "Cycle on"
+      },
+      "ciclo_desligado": {
+        "name": "Cycle off"
+      },
+      "uso_desde_abastecimento": {
+        "name": "Run time since refuel"
+      },
+      "combustivel_estimado": {
+        "name": "Estimated fuel"
+      },
+      "programacao": {
+        "name": "Schedule",
+        "state": {
+          "nenhuma": "None",
+          "partida": "Scheduled run",
+          "bloqueio": "Block"
+        },
+        "state_attributes": {
+          "dias": {
+            "name": "Days"
+          },
+          "inicio": {
+            "name": "Start"
+          },
+          "fim": {
+            "name": "End"
+          }
+        }
+      },
+      "desvio_relogio": {
+        "name": "Board clock drift"
       }
     },
     "binary_sensor": {
@@ -108,6 +172,9 @@
       },
       "falha": {
         "name": "Fault"
+      },
+      "modo_remoto": {
+        "name": "Remote mode"
       }
     },
     "number": {
@@ -137,6 +204,47 @@
       },
       "afogador_ajuste": {
         "name": "Choke time (set)"
+      },
+      "atraso_falta_energia_ajuste": {
+        "name": "Outage delay (set)"
+      },
+      "ciclo_ligado_ajuste": {
+        "name": "Cycle on (set)"
+      },
+      "ciclo_desligado_ajuste": {
+        "name": "Cycle off (set)"
+      }
+    },
+    "button": {
+      "ligar": {
+        "name": "Start"
+      },
+      "desligar": {
+        "name": "Stop"
+      },
+      "passar_carga_para_rede": {
+        "name": "Move load to grid"
+      },
+      "passar_carga_para_gerador": {
+        "name": "Move load to generator"
+      },
+      "voltar_ao_automatico": {
+        "name": "Return to automatic"
+      },
+      "mudar_para_manual": {
+        "name": "Switch to manual"
+      },
+      "limpar_falha": {
+        "name": "Clear fault"
+      },
+      "tanque_cheio": {
+        "name": "Tank refilled"
+      },
+      "acertar_relogio": {
+        "name": "Set board clock"
+      },
+      "zerar_horimetro": {
+        "name": "Reset hour meter"
       }
     }
   },
@@ -145,6 +253,119 @@
       "options": {
         "http": "Direct: the board answers HTTP (Ethernet expansion firmware, 9600 8N1)",
         "esp8266": "Alternative: Wi-Fi firmware board, the integration plays the ESP8266 (19200 8N1)"
+      }
+    },
+    "tipo_programacao": {
+      "options": {
+        "nenhuma": "None",
+        "partida": "Scheduled run",
+        "bloqueio": "Block"
+      }
+    },
+    "dias": {
+      "options": {
+        "dom": "Sunday",
+        "seg": "Monday",
+        "ter": "Tuesday",
+        "qua": "Wednesday",
+        "qui": "Thursday",
+        "sex": "Friday",
+        "sab": "Saturday"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Generator options",
+        "data": {
+          "controle": "Allow remote control",
+          "capacidade_tanque": "Tank capacity",
+          "consumo_hora": "Consumption per hour"
+        },
+        "data_description": {
+          "controle": "Creates the start, stop, load and mode buttons. Only in direct mode. Starting or moving the load remotely takes the board out of automatic: it stays in remote mode until you use Return to automatic.",
+          "capacidade_tanque": "With the consumption, enables the estimated fuel sensor.",
+          "consumo_hora": "With the capacity, enables the estimated fuel sensor."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "auth": {
+      "message": "The board rejected the password."
+    },
+    "communication": {
+      "message": "The board could not be read: {error}"
+    },
+    "busy": {
+      "message": "Another command is still running. Wait a moment."
+    },
+    "control_disabled": {
+      "message": "Remote control is turned off in the integration options."
+    },
+    "needs_automatic": {
+      "message": "The generator must be in automatic or remote mode."
+    },
+    "cooling": {
+      "message": "The generator is cooling down. Wait."
+    },
+    "already_running": {
+      "message": "The generator is already running."
+    },
+    "not_running": {
+      "message": "The generator is not running."
+    },
+    "load_on_generator": {
+      "message": "The house is on the generator. Move the load to the grid before stopping it."
+    },
+    "no_fault": {
+      "message": "The board has no fault to clear."
+    },
+    "stop_before_automatic": {
+      "message": "Move the load to the grid and stop the generator before returning to automatic."
+    },
+    "automatic_not_confirmed": {
+      "message": "ATTENTION: the board did not confirm automatic mode and may be in manual or remote. In manual the generator does not start in an outage."
+    },
+    "invalid_program": {
+      "message": "Choose at least one day and different start and end times."
+    },
+    "program_not_confirmed": {
+      "message": "The board kept a different schedule from the one sent."
+    },
+    "entry_not_loaded": {
+      "message": "The generator is not loaded."
+    },
+    "unconfirmed": {
+      "message": "The request was sent but the board did not confirm it. It may have been carried out: check the generator before trying again."
+    }
+  },
+  "services": {
+    "definir_programacao": {
+      "name": "Set schedule",
+      "description": "Writes the board schedule. The board keeps one at a time: a scheduled run or a block. While blocked the generator does not start, not even in an outage.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Generator",
+          "description": "Which board to schedule."
+        },
+        "tipo": {
+          "name": "Type",
+          "description": "None turns the schedule off."
+        },
+        "dias": {
+          "name": "Days",
+          "description": "Days of the week."
+        },
+        "inicio": {
+          "name": "Start",
+          "description": "When it starts or blocks the generator."
+        },
+        "fim": {
+          "name": "End",
+          "description": "When it stops or unblocks the generator."
+        }
       }
     }
   }

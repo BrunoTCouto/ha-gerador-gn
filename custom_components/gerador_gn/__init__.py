@@ -1,33 +1,48 @@
-"""Integração da placa de partida de gerador GN Automação (firmware Wi-Fi)."""
+"""Integração da placa de partida de gerador GN Automação."""
+
 from __future__ import annotations
 
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, Platform
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
-from .api import CLIENTS
-from .const import CONF_MODE, MODE_HTTP
-from .coordinator import GnConfigEntry, GnCoordinator
+from .clients import create_client
+from .const import DOMAIN
+from .coordinator import GnConfigEntry, GnCoordinator, GnRuntimeData, GnScheduleCoordinator
+from .services import async_setup_services
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Registra as ações, que existem mesmo com a placa fora do ar."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GnConfigEntry) -> bool:
-    client = CLIENTS[entry.data.get(CONF_MODE, MODE_HTTP)](
-        entry.data[CONF_HOST], entry.data[CONF_PORT], entry.data[CONF_PASSWORD]
-    )
+    """Conecta na placa e cria as entidades."""
+    client = create_client(entry.data)
     coordinator = GnCoordinator(hass, entry, client)
+    schedule = GnScheduleCoordinator(hass, entry, client) if client.full else None
     try:
         await coordinator.async_config_entry_first_refresh()
-    except Exception:
+        if schedule:
+            # sem agenda a integração continua útil: não trava a carga
+            await schedule.async_refresh()
+        entry.runtime_data = GnRuntimeData(client, coordinator, schedule)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
         await client.close()
         raise
-    entry.runtime_data = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GnConfigEntry) -> bool:
-    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if ok:
-        await entry.runtime_data.client.close()
-    return ok
+    """Descarrega as entidades e solta a conexão."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.status.async_close()
+    return unloaded

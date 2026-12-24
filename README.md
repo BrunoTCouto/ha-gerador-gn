@@ -18,13 +18,49 @@ Um dispositivo "Gerador", lido a cada 10 s, só com o que a placa informa:
 
 - Bateria (V), horímetro (h), erro, alimentação da carga (rede, gerador ou sem alimentação)
   e firmware
-- Ligado, rede externa, carga na rede, resfriamento, modo automático e falha
-- Os 9 tempos programáveis da tela "CONF. GERADOR" do app, como sensores de diagnóstico
-- Os mesmos 9 tempos como campos editáveis (GM01 a GM09). Eles vêm **desativados**: ative
-  só os que quiser editar. A gravação ainda não foi testada numa placa real.
+- Ligado, rede externa, carga na rede, resfriamento, modo automático, modo remoto e falha
+- Programação ativa (dias e horários), desvio do relógio da placa e tempo de uso desde o
+  último abastecimento
+- Combustível estimado, se você informar a capacidade do tanque e o consumo nas opções. É
+  uma conta sobre o tempo ligado, não um sensor de nível
+- Os tempos programáveis, como sensores de diagnóstico e como campos editáveis. Os campos
+  vêm **desativados**: ative só os que quiser editar
 
-Ligar e desligar o gerador, modo automático/manual, reset de falha e agenda só existem no
-app pago e não estão aqui.
+O modo remoto, a programação, o combustível e os comandos só existem no modo direto.
+
+## Controle remoto
+
+Vem **desligado**. Para liberar: Configurações, Dispositivos e serviços, GN Automação,
+Configurar, "Permitir controle remoto". Aparecem os botões ligar, desligar, passar carga para
+a rede ou para o gerador, voltar ao automático, mudar para manual, limpar falha, tanque cheio,
+acertar relógio e zerar horímetro (este, desativado).
+
+Leia antes de usar:
+
+- **Ligar, desligar ou mudar a carga pelo Home Assistant tira a placa do automático.** Ela
+  fica em modo remoto e, segundo o app, o que funcionaria em automático para de funcionar até
+  passar por manual e voltar. O botão **Voltar ao automático** faz essa sequência, com a carga
+  na rede e o gerador desligado. Vale criar um alerta para `binary_sensor.gerador_modo_remoto`.
+- **Em manual o gerador não parte na falta de energia.**
+- A página do dispositivo não pede confirmação ao tocar num botão. No painel, use a opção
+  `confirmation` do cartão.
+- Antes de cada comando a integração lê o status e aplica as travas do app: não liga nem
+  desliga em resfriamento, não desliga com a casa no gerador, manda um comando por vez e
+  nunca repete sozinha um comando de partida.
+- Com a casa no gerador, desligar pede dois passos: passar a carga para a rede e desligar. Sem
+  luz na rua, o primeiro já apaga a casa. Se o Home Assistant ou a rede local não estiverem num
+  nobreak, eles caem junto, e o segundo passo só dá para fazer no painel do gerador.
+- Os tempos programáveis (campos desativados) não dependem desta opção.
+- O comando do app que deixa a casa sem rede e sem gerador ficou de fora.
+
+A ação `gerador_gn.definir_programacao` grava a partida programada ou o bloqueio. **No
+bloqueio o gerador não parte, nem na falta de energia.**
+
+### Segurança da rede
+
+A placa fala HTTP sem criptografia, com uma senha de 8 caracteres na URL. Quem estiver na
+mesma rede e souber a senha liga o gerador. Troque a senha de fábrica, não abra a porta do
+conversor para a internet e, se puder, deixe o conversor numa rede separada.
 
 ## Ligação
 
@@ -51,9 +87,31 @@ comportar mal (num teste ela passou a aceitar outra senha).
 
 ## Protocolo
 
-- Status: `GET /?SENHA*STATUS&`. A resposta tem `STATUS&` e os campos separados por `*`
-  (1 a 9 tempos, 12 bateria x10, 13 erro, 14 horímetro, 15 carga na rede, 16 gerador
-  ligado, 17 rede externa, 18 resfriamento, 20 modo automático, 21 firmware). Senha errada
-  responde `ERRS&`.
-- Gravar tempo: `GET /?SENHA*GM0n&VVVVV` (n de 1 a 9, valor de 1 a 250 com 5 dígitos).
-  Sucesso responde `GVOK&`.
+Todo pedido é `GET /?SENHA*PEDIDO&VALOR`. A placa responde com `Content-Length` e não fecha a
+conexão. Senha errada: `ERRS&`. Comando aceito: `CMOK&`. Tempo gravado: `GVOK&`.
+
+| Pedido | O que faz |
+|---|---|
+| `STATUS&` | Status básico: 1 a 9 tempos, 12 bateria x10, 13 erro, 14 horímetro, 15 carga na rede, 16 ligado, 17 rede externa, 18 resfriamento, 20 automático, 21 firmware |
+| `STATUSPAGO&` | Status completo: 1 a 9 tempos, 10 bateria x10, 11 erro, 12 horímetro, 13 carga na rede, 14 ligado, 15 rede externa, 16 resfriamento, 18 automático, 19 firmware, 20 uso desde o abastecimento (dezenas de minutos), 21 remoto, 22 GM10, 24 GM11, 25 GM12 |
+| `GMnn&VVVVV` | Grava um tempo (01 a 12) |
+| `LIGARGERA&`, `DESLIGARGERA&` | Liga e desliga |
+| `CARGAREDE&`, `CARGAGERADOR&` | Passa a carga |
+| `MODOAUTOMA&`, `MODOMANUAL&` | Muda o modo |
+| `RESETFAL&`, `RESETTAN&`, `ZERARCH&` | Limpa falha, marca tanque cheio, zera horímetro |
+| `PROGRAMARELO&` | Lê agenda e relógio: `CONFIGPAGO&`, dias da partida, dias do bloqueio, hora e minuto de bloqueio, partida, desbloqueio e desligamento, dia, mês, ano, semana (domingo = 1), hora, minuto |
+| `RECEBEPROG&` | Grava a agenda, na mesma ordem, sem separador (dias com 3 dígitos) |
+| `RECEBERELO&` | Acerta o relógio: `DDMMAA`, semana com 2 dígitos, `HHMM` |
+
+Dias: 1 ativa a programação; some domingo 2, segunda 4, terça 8, quarta 16, quinta 32, sexta
+64, sábado 128.
+
+A leitura (`STATUSPAGO&` e `PROGRAMARELO&`) foi conferida numa placa Es2020-44. Os comandos e
+as gravações foram testados só numa placa simulada.
+
+## Desenvolvimento
+
+```
+pip install -r requirements_test.txt
+ruff check . && ruff format --check . && mypy custom_components/gerador_gn && pytest
+```
