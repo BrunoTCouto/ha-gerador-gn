@@ -1,0 +1,155 @@
+{
+  "entity": {
+    "sensor": {
+      "horimetro": {
+        "default": "mdi:timer-outline"
+      },
+      "erro": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "alimentacao": {
+        "default": "mdi:transmission-tower"
+      },
+      "firmware": {
+        "default": "mdi:chip"
+      },
+      "uso_desde_abastecimento": {
+        "default": "mdi:gas-station-outline"
+      },
+      "combustivel_estimado": {
+        "default": "mdi:gas-station"
+      },
+      "programacao": {
+        "default": "mdi:calendar-clock"
+      },
+      "desvio_relogio": {
+        "default": "mdi:clock-alert-outline"
+      },
+      "retardo_partida": {
+        "default": "mdi:timer-sand"
+      },
+      "motor_arranque": {
+        "default": "mdi:engine"
+      },
+      "aquecimento": {
+        "default": "mdi:fire"
+      },
+      "numero_partidas": {
+        "default": "mdi:counter"
+      },
+      "retorno_rede": {
+        "default": "mdi:transmission-tower"
+      },
+      "retardo_desligar": {
+        "default": "mdi:timer-off-outline"
+      },
+      "intervalo_testes": {
+        "default": "mdi:calendar-sync"
+      },
+      "tempo_teste": {
+        "default": "mdi:timer-play-outline"
+      },
+      "afogador": {
+        "default": "mdi:valve"
+      },
+      "atraso_falta_energia": {
+        "default": "mdi:timer-alert-outline"
+      },
+      "ciclo_ligado": {
+        "default": "mdi:timer-play"
+      },
+      "ciclo_desligado": {
+        "default": "mdi:timer-pause"
+      }
+    },
+    "binary_sensor": {
+      "carga_na_rede": {
+        "default": "mdi:transmission-tower"
+      },
+      "resfriamento": {
+        "default": "mdi:snowflake"
+      },
+      "modo_automatico": {
+        "default": "mdi:autorenew"
+      },
+      "modo_remoto": {
+        "default": "mdi:remote"
+      }
+    },
+    "number": {
+      "retardo_partida_ajuste": {
+        "default": "mdi:timer-sand"
+      },
+      "motor_arranque_ajuste": {
+        "default": "mdi:engine"
+      },
+      "aquecimento_ajuste": {
+        "default": "mdi:fire"
+      },
+      "numero_partidas_ajuste": {
+        "default": "mdi:counter"
+      },
+      "retorno_rede_ajuste": {
+        "default": "mdi:transmission-tower"
+      },
+      "retardo_desligar_ajuste": {
+        "default": "mdi:timer-off-outline"
+      },
+      "intervalo_testes_ajuste": {
+        "default": "mdi:calendar-sync"
+      },
+      "tempo_teste_ajuste": {
+        "default": "mdi:timer-play-outline"
+      },
+      "afogador_ajuste": {
+        "default": "mdi:valve"
+      },
+      "atraso_falta_energia_ajuste": {
+        "default": "mdi:timer-alert-outline"
+      },
+      "ciclo_ligado_ajuste": {
+        "default": "mdi:timer-play"
+      },
+      "ciclo_desligado_ajuste": {
+        "default": "mdi:timer-pause"
+      }
+    },
+    "button": {
+      "ligar": {
+        "default": "mdi:engine"
+      },
+      "desligar": {
+        "default": "mdi:engine-off"
+      },
+      "passar_carga_para_rede": {
+        "default": "mdi:transmission-tower"
+      },
+      "passar_carga_para_gerador": {
+        "default": "mdi:home-lightning-bolt"
+      },
+      "voltar_ao_automatico": {
+        "default": "mdi:autorenew"
+      },
+      "mudar_para_manual": {
+        "default": "mdi:hand-back-right"
+      },
+      "limpar_falha": {
+        "default": "mdi:alert-remove-outline"
+      },
+      "tanque_cheio": {
+        "default": "mdi:gas-station"
+      },
+      "acertar_relogio": {
+        "default": "mdi:clock-check-outline"
+      },
+      "zerar_horimetro": {
+        "default": "mdi:restore"
+      }
+    }
+  },
+  "services": {
+    "definir_programacao": {
+      "service": "mdi:calendar-clock"
+    }
+  }
+}

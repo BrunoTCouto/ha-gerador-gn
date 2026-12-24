@@ -1,0 +1,5 @@
+# a versão do Home Assistant vem junto; o habluetooth segue o package_constraints dela
+pytest-homeassistant-custom-component==0.13.375
+habluetooth==7.1.2
+ruff==0.17.8
+mypy==2.5.0

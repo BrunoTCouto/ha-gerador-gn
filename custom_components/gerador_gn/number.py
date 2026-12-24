@@ -1,45 +1,47 @@
-"""Tempos programáveis (GM01 a GM09). Criados desativados: ative cada um quando quiser editar."""
+"""Tempos programáveis. Criados desativados: ative só os que quiser editar."""
+
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import GnError
-from .const import TIMERS
-from .coordinator import GnConfigEntry
+from .const import FULL_TIMERS, TIMERS, Timer
+from .coordinator import GnConfigEntry, GnCoordinator
 from .entity import GnEntity
+
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: GnConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    coordinator = entry.runtime_data
-    async_add_entities(GnTimer(coordinator, pos, key, icon) for pos, key, _n, icon in TIMERS)
+    """Cria os campos editáveis."""
+    timers = TIMERS + (FULL_TIMERS if entry.runtime_data.client.full else ())
+    async_add_entities(GnTimerNumber(entry, timer) for timer in timers)
 
 
-class GnTimer(GnEntity, NumberEntity):
+class GnTimerNumber(GnEntity[GnCoordinator], NumberEntity):
+    """Um tempo programável (GMxx)."""
+
     _attr_entity_category = EntityCategory.CONFIG
     _attr_entity_registry_enabled_default = False
     _attr_mode = NumberMode.BOX
-    _attr_native_min_value = 1
-    _attr_native_max_value = 250
     _attr_native_step = 1
 
-    def __init__(self, coordinator, pos: int, key: str, icon: str) -> None:
-        super().__init__(coordinator, f"{key}_ajuste")
-        self._pos = pos
-        self._attr_icon = icon
+    def __init__(self, entry: GnConfigEntry, timer: Timer) -> None:
+        """Guarda o código e a faixa."""
+        super().__init__(entry, entry.runtime_data.status, f"{timer.key}_ajuste")
+        self._code = timer.code
+        self._attr_native_min_value = timer.minimum
+        self._attr_native_max_value = timer.maximum
 
     @property
     def native_value(self) -> int:
-        return self.coordinator.data.timer(self._pos)
+        """Valor da última leitura."""
+        return self.coordinator.data.timers[self._code]
 
     async def async_set_native_value(self, value: float) -> None:
-        try:
-            await self.coordinator.client.write_timer(self._pos, int(value))
-        except GnError as err:
-            raise HomeAssistantError(f"Não gravou na placa: {err}") from err
-        await self.coordinator.async_request_refresh()
+        """Grava na placa."""
+        await self.coordinator.async_write_timer(self._code, int(value))

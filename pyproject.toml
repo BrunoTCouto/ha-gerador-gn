@@ -1,0 +1,25 @@
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "D", "DTZ", "E", "F", "I", "PT", "RUF", "S", "SIM", "TRY", "UP", "W"]
+ignore = [
+  "D203", "D213", # incompatíveis com D211 e D212
+  "D400", "D401", "D415", # regras de frase em inglês
+  "RUF001", "RUF002", "RUF003", # acentos do português
+  "TRY003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D", "S101", "S105", "S106", "DTZ001"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.14"
+ignore_missing_imports = true
+check_untyped_defs = true
+disallow_untyped_defs = true

@@ -1,0 +1,25 @@
+definir_programacao:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: gerador_gn
+    tipo:
+      required: true
+      selector:
+        select:
+          translation_key: tipo_programacao
+          options: [nenhuma, partida, bloqueio]
+    dias:
+      selector:
+        select:
+          translation_key: dias
+          multiple: true
+          options: [dom, seg, ter, qua, qui, sex, sab]
+    inicio:
+      selector:
+        time:
+    fim:
+      selector:
+        time:
