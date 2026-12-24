@@ -47,6 +47,9 @@ Leia antes de usar:
 - Antes de cada comando a integração lê o status e aplica as travas do app: não liga nem
   desliga em resfriamento, não desliga com a casa no gerador, manda um comando por vez e
   nunca repete sozinha um comando de partida.
+- Com a casa no gerador, desligar pede dois passos: passar a carga para a rede e desligar. Sem
+  luz na rua, o primeiro já apaga a casa.
+- Os tempos programáveis (campos desativados) não dependem desta opção.
 - O comando do app que deixa a casa sem rede e sem gerador ficou de fora.
 
 A ação `gerador_gn.definir_programacao` grava a partida programada ou o bloqueio. **No

@@ -12,9 +12,9 @@ from .models import (
     Command,
     GnAuthError,
     GnError,
-    GnNoReplyError,
     GnSchedule,
     GnStatus,
+    GnUnconfirmedError,
     encode_clock,
     encode_timer,
 )
@@ -36,32 +36,49 @@ class GnClient(ABC):
         self.host = host
         self.port = port
         self._password = password
+        self._lock = asyncio.Lock()
+        self._stopped = False
 
     @abstractmethod
     async def _exchange(self, request: str) -> str:
-        """Entrega um pedido, um por vez, e devolve a resposta crua."""
+        """Entrega um pedido e devolve a resposta crua; quem chama já tem a vez."""
 
-    async def close(self) -> None:  # noqa: B027 (opcional: só o modo ESP fica conectado)
+    async def _disconnect(self) -> None:  # noqa: B027 (só o modo ESP fica conectado)
         """Solta a conexão, se houver uma aberta."""
 
+    async def close(self) -> None:
+        """Encerra de vez: espera o pedido em andamento e recusa os próximos."""
+        self._stopped = True
+        async with self._lock:
+            await self._disconnect()
+
     async def _request(self, query: str) -> str:
-        text = await self._exchange(f"/?{self._password}*{query}")
+        async with self._lock:
+            if self._stopped:
+                raise GnError("cliente encerrado")
+            text = await self._exchange(f"/?{self._password}*{query}")
         if "ERRS&" in text:
             raise GnAuthError("senha recusada pela placa")
         return text
 
+    async def _read(self, query: str) -> str:
+        try:
+            return await self._request(query)
+        except GnUnconfirmedError as err:
+            raise GnError(str(err)) from err  # leitura não executa nada: é só falha
+
     async def _confirm(self, query: str, *accepted: str) -> None:
         text = await self._request(query)
         if not any(reply in text for reply in accepted):
-            raise GnError(f"a placa não confirmou {query.partition('&')[0]}")
+            raise GnUnconfirmedError(f"a placa não confirmou {query.partition('&')[0]}")
 
     async def status(self) -> GnStatus:
         """Lê o status."""
-        return GnStatus.parse(await self._request("STATUSPAGO&" if self.full else "STATUS&"))
+        return GnStatus.parse(await self._read("STATUSPAGO&" if self.full else "STATUS&"))
 
     async def schedule(self) -> GnSchedule:
         """Lê a agenda e o relógio da placa."""
-        return GnSchedule.parse(await self._request("PROGRAMARELO&"))
+        return GnSchedule.parse(await self._read("PROGRAMARELO&"))
 
     async def command(self, command: Command) -> None:
         """Manda um comando uma única vez: repetir às cegas poderia dar partida em dobro."""
@@ -85,37 +102,31 @@ class GnHttpClient(GnClient):
 
     full = True
 
-    def __init__(self, host: str, port: int, password: str) -> None:
-        """Guarda os dados da conexão."""
-        super().__init__(host, port, password)
-        self._lock = asyncio.Lock()
-
     async def _exchange(self, request: str) -> str:
-        async with self._lock:
-            try:
-                async with asyncio.timeout(TIMEOUT):
-                    reader, writer = await asyncio.open_connection(self.host, self.port)
-            except (OSError, TimeoutError) as err:
-                raise GnError(f"sem conexão com {self.host}:{self.port}: {err!r}") from err
-            try:
-                writer.write(
-                    f"GET {request} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
-                    "Connection: close\r\n\r\n".encode()
-                )
-                data = await self._read(reader, writer)
-            except OSError as err:
-                raise GnNoReplyError(f"a conexão caiu antes da resposta: {err!r}") from err
-            finally:
-                writer.close()
-                with contextlib.suppress(OSError, TimeoutError):
-                    async with asyncio.timeout(1):
-                        await writer.wait_closed()
-            if not data:
-                raise GnNoReplyError("a placa não respondeu")
-            return data.decode("latin-1")
+        try:
+            async with asyncio.timeout(TIMEOUT):
+                reader, writer = await asyncio.open_connection(self.host, self.port)
+        except (OSError, TimeoutError) as err:
+            raise GnError(f"sem conexão com {self.host}:{self.port}: {err!r}") from err
+        try:
+            writer.write(
+                f"GET {request} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
+                "Connection: close\r\n\r\n".encode()
+            )
+            data = await self._receive(reader, writer)
+        except OSError as err:
+            raise GnUnconfirmedError(f"a conexão caiu antes da resposta: {err!r}") from err
+        finally:
+            writer.close()
+            with contextlib.suppress(OSError, TimeoutError):
+                async with asyncio.timeout(1):
+                    await writer.wait_closed()
+        if not data:
+            raise GnUnconfirmedError("a placa não respondeu")
+        return data.decode("latin-1")
 
     @staticmethod
-    async def _read(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bytes:
+    async def _receive(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bytes:
         """Lê até o Content-Length: a placa não fecha a conexão depois de responder."""
         data = b""
         with contextlib.suppress(TimeoutError):
@@ -124,7 +135,7 @@ class GnHttpClient(GnClient):
                 while chunk := await reader.read(1024):
                     data += chunk
                     if len(data) > MAX_REPLY:
-                        raise GnError("resposta grande demais para ser da placa")
+                        raise GnUnconfirmedError("resposta grande demais para ser da placa")
                     head, separator, body = data.partition(b"\r\n\r\n")
                     size = _CONTENT_LENGTH.search(head + b"\r\n") if separator else None
                     if size and len(body) >= int(size[1]):

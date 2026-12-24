@@ -21,8 +21,12 @@ class GnAuthError(GnError):
     """A placa recusou a senha (ERRS&)."""
 
 
-class GnNoReplyError(GnError):
-    """O pedido saiu, mas a resposta não veio: não dá para saber se a placa executou."""
+class GnFormatError(GnError):
+    """A resposta chegou corrompida ou cortada."""
+
+
+class GnUnconfirmedError(GnError):
+    """O pedido saiu sem confirmação: não dá para saber se a placa executou."""
 
 
 class Command(StrEnum):
@@ -43,26 +47,27 @@ def _fields(text: str, marker: str, count: int) -> tuple[str, ...]:
     """Separa a resposta em campos; o campo 0 é o próprio marcador."""
     start = text.find(marker)
     if start < 0:
-        raise GnError(f"resposta sem {marker}")
+        raise GnFormatError(f"resposta sem {marker}")
     parts = text[start:].strip().split("*")
     # todo campo termina em "*": sem ele, o último chegou cortado
     fields = tuple(part.strip() for part in parts[:-1])
     if len(fields) < count:
-        raise GnError(f"{marker} incompleto: {len(fields)} de {count} campos")
+        raise GnFormatError(f"{marker} incompleto: {len(fields)} de {count} campos")
     return fields
 
 
-def _number(fields: tuple[str, ...], index: int) -> int:
+def _number(fields: tuple[str, ...], index: int, width: int) -> int:
+    """Lê um número de largura fixa: um byte perdido na serial não pode virar outro valor."""
     value = fields[index]
-    if not (value.isascii() and value.isdigit()):
-        raise GnError(f"campo {index} inválido: {value[:12]!r}")
+    if len(value) != width or not (value.isascii() and value.isdigit()):
+        raise GnFormatError(f"campo {index} inválido: {value[:12]!r}")
     return int(value)
 
 
-def _flag(fields: tuple[str, ...], index: int) -> bool:
-    value = _number(fields, index)
+def _flag(fields: tuple[str, ...], index: int, width: int = 3) -> bool:
+    value = _number(fields, index, width)
     if value > 1:
-        raise GnError(f"campo {index} deveria ser 0 ou 1: {value}")
+        raise GnFormatError(f"campo {index} deveria ser 0 ou 1: {value}")
     return value == 1
 
 
@@ -89,26 +94,32 @@ class GnStatus:
     def parse(cls, text: str) -> GnStatus:
         """Lê STATUSPAGO& (completo) ou STATUS& (básico)."""
         full = "STATUSPAGO&" in text
-        fields = _fields(text, "STATUSPAGO&", 26) if full else _fields(text, "STATUS&", 22)
+        fields = _fields(text, "STATUSPAGO&", 22) if full else _fields(text, "STATUS&", 22)
         # o básico tem dois campos a mais antes da bateria
         base = 10 if full else 12
-        timers = {timer.code: _number(fields, timer.code) for timer in TIMERS}
+        timers = {timer.code: _number(fields, timer.code, 3) for timer in TIMERS}
         if full:
-            timers |= {10: _number(fields, 22), 11: _number(fields, 24), 12: _number(fields, 25)}
+            # o app trata estes como opcionais: firmware mais antigo não manda
+            extra = {10: 22, 11: 24, 12: 25}
+            timers |= {
+                code: _number(fields, index, 3)
+                for code, index in extra.items()
+                if index < len(fields)
+            }
         return cls(
             raw=fields,
             timers=timers,
-            battery=_number(fields, base) / 10,
-            error_code=_number(fields, base + 1),
-            hour_meter=_number(fields, base + 2),
+            battery=_number(fields, base, 3) / 10,
+            error_code=_number(fields, base + 1, 3),
+            hour_meter=_number(fields, base + 2, 5),
             load_on_grid=_flag(fields, base + 3),
             running=_flag(fields, base + 4),
             grid=_flag(fields, base + 5),
             cooling=_flag(fields, base + 6),
             automatic=_flag(fields, base + 8),
             firmware=fields[base + 9],
-            remote=_flag(fields, 21) if full else None,
-            minutes_since_refuel=_number(fields, 20) * 10 if full else None,
+            remote=_flag(fields, 21, 2) if full else None,
+            minutes_since_refuel=_number(fields, 20, 4) * 10 if full else None,
         )
 
     @property
@@ -138,11 +149,10 @@ class ScheduleKind(StrEnum):
     BLOCK = "bloqueio"  # entre início e fim o gerador não parte, nem na falta de energia
 
 
-def _clock(fields: tuple[str, ...], index: int) -> time:
-    try:
-        return time(_number(fields, index), _number(fields, index + 1))
-    except ValueError as err:
-        raise GnError(f"horário inválido na agenda: {err}") from err
+def _clock(fields: tuple[str, ...], index: int) -> time | None:
+    """Horário da agenda; fora do relógio vira None, para dar para ler e regravar por cima."""
+    hour, minute = _number(fields, index, 2), _number(fields, index + 1, 2)
+    return time(hour, minute) if hour < 24 and minute < 60 else None
 
 
 @dataclass(frozen=True)
@@ -152,22 +162,23 @@ class GnSchedule:
     raw: tuple[str, ...]
     run_mask: int
     block_mask: int
-    block_start: time
-    run_start: time
-    block_end: time
-    run_end: time
+    block_start: time | None
+    run_start: time | None
+    block_end: time | None
+    run_end: time | None
     board_time: datetime | None
 
     @classmethod
     def parse(cls, text: str) -> GnSchedule:
         """Lê CONFIGPAGO&."""
         fields = _fields(text, "CONFIGPAGO&", 17)
-        masks = _number(fields, 1), _number(fields, 2)
+        masks = _number(fields, 1, 3), _number(fields, 2, 3)
         if max(masks) > 255:
-            raise GnError(f"dias inválidos na agenda: {masks}")
+            raise GnFormatError(f"dias inválidos na agenda: {masks}")
         try:
-            day, month, year = (_number(fields, i) for i in (11, 12, 13))
-            board_time = datetime(2000 + year, month, day, _number(fields, 15), _number(fields, 16))  # noqa: DTZ001
+            day, month, year = (_number(fields, i, 2) for i in (11, 12, 13))
+            hour, minute = _number(fields, 15, 2), _number(fields, 16, 2)
+            board_time = datetime(2000 + year, month, day, hour, minute)  # noqa: DTZ001
         except ValueError:  # relógio nunca acertado
             board_time = None
         return cls(
@@ -183,11 +194,11 @@ class GnSchedule:
 
     @property
     def kind(self) -> ScheduleKind:
-        """Qual das duas programações está ativa."""
-        if self.run_mask & _ENABLED:
-            return ScheduleKind.RUN
+        """Qual das duas programações está ativa; com as duas, a que impede a partida."""
         if self.block_mask & _ENABLED:
             return ScheduleKind.BLOCK
+        if self.run_mask & _ENABLED:
+            return ScheduleKind.RUN
         return ScheduleKind.NONE
 
     @property
@@ -201,11 +212,11 @@ class GnSchedule:
     @property
     def window(self) -> tuple[time, time] | None:
         """Início e fim da programação ativa."""
-        if self.kind is ScheduleKind.RUN:
-            return self.run_start, self.run_end
-        if self.kind is ScheduleKind.BLOCK:
-            return self.block_start, self.block_end
-        return None
+        start, end = {
+            ScheduleKind.RUN: (self.run_start, self.run_end),
+            ScheduleKind.BLOCK: (self.block_start, self.block_end),
+        }.get(self.kind, (None, None))
+        return None if start is None or end is None else (start, end)
 
     def with_program(
         self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
@@ -216,6 +227,8 @@ class GnSchedule:
         )
         if kind is ScheduleKind.NONE:
             return off
+        if start is not None and end is not None:  # a placa só guarda hora e minuto
+            start, end = (t.replace(second=0, microsecond=0) for t in (start, end))
         if not days or start is None or end is None or start == end:
             raise ValueError("a programação precisa de dias e de início diferente do fim")
         mask = _ENABLED | sum(DAYS[day] for day in set(days))
@@ -230,7 +243,9 @@ class GnSchedule:
     def encode(self) -> str:
         """Valor do RECEBEPROG&: dias, dias, bloqueia, parte, desbloqueia, desliga."""
         times = (self.block_start, self.run_start, self.block_end, self.run_end)
-        return f"{self.run_mask:03d}{self.block_mask:03d}" + "".join(f"{t:%H%M}" for t in times)
+        return f"{self.run_mask:03d}{self.block_mask:03d}" + "".join(
+            f"{t or time():%H%M}" for t in times
+        )
 
 
 def encode_clock(now: datetime) -> str:

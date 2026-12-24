@@ -6,7 +6,7 @@ import pytest
 from custom_components.gerador_gn import api
 from custom_components.gerador_gn.api import GnHttpClient
 from custom_components.gerador_gn.esp import GnEspClient
-from custom_components.gerador_gn.models import Command, GnAuthError, GnError, GnNoReplyError
+from custom_components.gerador_gn.models import Command, GnAuthError, GnError, GnUnconfirmedError
 
 from .board import PASSWORD, EspBoard
 from .conftest import serve
@@ -32,9 +32,31 @@ async def test_wrong_password(board):
 async def test_silence_after_command_is_reported_and_not_repeated(board, monkeypatch):
     monkeypatch.setattr(api, "TIMEOUT", 0.2)
     board.silent.add("LIGARGERA")
-    with pytest.raises(GnNoReplyError):
+    with pytest.raises(GnUnconfirmedError):
         await GnHttpClient("127.0.0.1", board.port, PASSWORD).command(Command.START)
     assert board.commands == ["LIGARGERA&"]
+
+
+async def test_garbled_confirmation_is_not_a_success(board):
+    board.mute.add("LIGARGERA")
+    with pytest.raises(GnUnconfirmedError):
+        await GnHttpClient("127.0.0.1", board.port, PASSWORD).command(Command.START)
+
+
+async def test_silence_on_a_reading_is_a_plain_failure(board, monkeypatch):
+    monkeypatch.setattr(api, "TIMEOUT", 0.2)
+    board.silent.add("STATUSPAGO")
+    with pytest.raises(GnError) as err:
+        await GnHttpClient("127.0.0.1", board.port, PASSWORD).status()
+    assert not isinstance(err.value, GnUnconfirmedError)
+
+
+async def test_closed_client_refuses_requests(board):
+    client = GnHttpClient("127.0.0.1", board.port, PASSWORD)
+    await client.close()
+    with pytest.raises(GnError, match="encerrado"):
+        await client.status()
+    assert board.requests == []
 
 
 async def test_nobody_listening():
@@ -71,10 +93,32 @@ async def test_esp_reads_and_writes():
     assert board.requests == ["STATUS&", "GM01&00020"]
 
 
+async def test_esp_close_during_connect_leaves_nothing_open():
+    board = EspBoard()
+    async with serve(board):
+        client = GnEspClient("127.0.0.1", board.port, PASSWORD)
+        reading = asyncio.create_task(client.status())
+        await asyncio.sleep(0.05)
+        await client.close()
+        await asyncio.gather(reading, return_exceptions=True)
+        assert not client.connected
+        with pytest.raises(GnError, match="encerrado"):
+            await client.status()
+        assert board.connections == 1
+
+
+async def test_esp_tells_its_address(monkeypatch):
+    client = GnEspClient("192.0.2.7", 1, PASSWORD)
+    sent = []
+    monkeypatch.setattr(client, "_send", lambda data: asyncio.sleep(0, sent.append(data)))
+    await client._command(b"AT+CIPSTA?")
+    assert b'ip:"192.0.2.7"' in sent[0]
+
+
 async def test_esp_refuses_absurd_size():
     board = EspBoard(bad_size=True)
     async with serve(board):
         client = GnEspClient("127.0.0.1", board.port, PASSWORD)
-        with pytest.raises(GnNoReplyError):
+        with pytest.raises(GnError):
             await client.status()
         await client.close()

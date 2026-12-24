@@ -19,6 +19,7 @@ CONF_CONSUMPTION = "consumo_hora"
 
 SCAN_INTERVAL = timedelta(seconds=10)
 SCHEDULE_INTERVAL = timedelta(minutes=30)
+SCHEDULE_RETRY = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)

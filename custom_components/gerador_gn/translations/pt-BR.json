@@ -48,7 +48,9 @@
       "cannot_connect": "A placa não respondeu pelo conversor.",
       "invalid_auth": "A placa recusou a senha.",
       "invalid_host": "Use só o IP ou o nome, sem http:// nem porta.",
-      "invalid_password": "A senha tem 8 letras ou números."
+      "invalid_password": "A senha tem 8 letras ou números.",
+      "address_in_use": "Outra entrada já usa este endereço e porta.",
+      "entry_busy": "A integração ainda está carregando. Tente de novo em alguns segundos."
     },
     "abort": {
       "already_configured": "Este conversor já está configurado.",
@@ -294,10 +296,7 @@
       "message": "A placa recusou a senha."
     },
     "communication": {
-      "message": "Falha na comunicação com a placa: {error}"
-    },
-    "no_reply": {
-      "message": "O comando saiu, mas a placa não respondeu. Confira o estado do gerador antes de tentar de novo."
+      "message": "Não deu para ler a placa: {error}"
     },
     "busy": {
       "message": "Outro comando ainda está em andamento. Aguarde."
@@ -327,7 +326,7 @@
       "message": "Passe a carga para a rede e desligue o gerador antes de voltar ao automático."
     },
     "automatic_not_confirmed": {
-      "message": "ATENÇÃO: a placa não confirmou o modo automático e pode estar em manual. Em manual o gerador não parte na falta de energia."
+      "message": "ATENÇÃO: a placa não confirmou o modo automático e pode estar em manual ou remoto. Em manual o gerador não parte na falta de energia."
     },
     "invalid_program": {
       "message": "Escolha pelo menos um dia e horários de início e fim diferentes."
@@ -337,6 +336,9 @@
     },
     "entry_not_loaded": {
       "message": "O gerador não está carregado."
+    },
+    "unconfirmed": {
+      "message": "O pedido saiu, mas a placa não confirmou. Ele pode ter sido executado: confira o gerador antes de tentar de novo."
     }
   },
   "services": {

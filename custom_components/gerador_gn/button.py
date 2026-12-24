@@ -10,15 +10,18 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import GnConfigEntry, GnCoordinator
 from .entity import GnEntity
 from .models import Command
 
-PARALLEL_UPDATES = 1
+# sem fila: o Home Assistant seguraria o segundo toque e daria a partida mais tarde. Quem
+# recusa comando simultâneo é o coordenador
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -61,6 +64,11 @@ async def async_setup_entry(
     """Cria os botões, se o controle estiver liberado."""
     if entry.runtime_data.status.control_enabled:
         async_add_entities(GnButton(entry, d) for d in BUTTONS)
+        return
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.domain == Platform.BUTTON:
+            registry.async_remove(entity.entity_id)
 
 
 class GnButton(GnEntity[GnCoordinator], ButtonEntity):

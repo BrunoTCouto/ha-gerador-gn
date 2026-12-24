@@ -48,16 +48,60 @@ def test_flag_out_of_range():
         GnStatus.parse("*".join(fields))
 
 
-@pytest.mark.parametrize("cut", range(1, len(STATUS_FULL)))
+CORE = len("*".join(STATUS_FULL.split("*")[:22])) + 1  # até o modo remoto
+
+
+@pytest.mark.parametrize("cut", range(1, CORE))
 def test_truncated_status_never_parses(cut):
     with pytest.raises(GnError):
         GnStatus.parse(STATUS_FULL[:cut])
+
+
+def test_older_firmware_without_the_optional_timers():
+    s = GnStatus.parse(STATUS_FULL[:CORE])
+    assert (s.grid, s.remote) == (True, False)
+    assert max(s.timers) == 9
+
+
+@pytest.mark.parametrize("index", [*range(1, 17), 18, 20, 21, 22, 24, 25])
+def test_lost_byte_is_an_error(index):
+    fields = STATUS_FULL.split("*")
+    fields[index] = fields[index][1:]
+    with pytest.raises(GnError):
+        GnStatus.parse("*".join(fields))
+
+
+def test_each_flag_comes_from_its_own_field():
+    names = {13: "load_on_grid", 14: "running", 15: "grid", 16: "cooling", 18: "automatic"}
+    for index in names:
+        fields = STATUS_FULL.split("*")
+        for other in names:
+            fields[other] = "001" if other == index else "000"
+        status = GnStatus.parse("*".join(fields))
+        assert [n for n in names.values() if getattr(status, n)] == [names[index]]
+
+
+def test_refuel_counter_is_in_tens_of_minutes():
+    assert GnStatus.parse(STATUS_FULL.replace("*0000*", "*0007*")).minutes_since_refuel == 70
 
 
 def test_schedule():
     s = GnSchedule.parse(SCHEDULE)
     assert (s.kind, s.days, s.window) == (ScheduleKind.NONE, [], None)
     assert s.board_time == datetime(2026, 12, 24, 12, 31)
+
+
+def test_schedule_fields_in_board_order():
+    s = GnSchedule.parse("CONFIGPAGO&*133*003*01*02*03*04*05*06*07*08*24*12*26*05*12*31*")
+    assert (s.block_start, s.run_start) == (time(1, 2), time(3, 4))
+    assert (s.block_end, s.run_end) == (time(5, 6), time(7, 8))
+    assert s.kind is ScheduleKind.BLOCK  # com as duas ativas, mostra a que impede a partida
+
+
+def test_board_with_invalid_times_can_be_read_and_fixed():
+    s = GnSchedule.parse("CONFIGPAGO&*003*000*99*99*24*00*00*00*00*60*00*00*00*00*00*00*")
+    assert (s.window, s.board_time) == (None, None)
+    assert s.with_program(ScheduleKind.RUN, ["dom"], time(1), time(2)).window == (time(1), time(2))
 
 
 def test_program_round_trip():
@@ -77,7 +121,12 @@ def test_program_round_trip():
 
 @pytest.mark.parametrize(
     ("days", "start", "end"),
-    [([], time(1), time(2)), (["seg"], time(1), time(1)), (["seg"], None, time(1))],
+    [
+        ([], time(1), time(2)),
+        (["seg"], time(1), time(1)),
+        (["seg"], None, time(1)),
+        (["seg"], time(18, 0, 10), time(18, 0, 40)),
+    ],
 )
 def test_invalid_program(days, start, end):
     with pytest.raises(ValueError, match="programação"):

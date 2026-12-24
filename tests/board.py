@@ -23,8 +23,11 @@ class Board:
         self.schedule = SCHEDULE
         self.password = PASSWORD
         self.requests = []
-        self.silent = set()  # comandos que chegam e ficam sem resposta
+        self.silent = set()  # chegam e ficam sem resposta nem efeito
+        self.mute = set()  # executados, mas a confirmação se perde
+        self.garbled = []  # próximas leituras de status, no lugar da verdadeira
         self.ignored = set()  # comandos confirmados que não mudam nada
+        self.first_command = asyncio.Event()
         self.open = 0
         self.max_open = 0
         self.port = 0
@@ -39,6 +42,9 @@ class Board:
     def commands(self):
         reads = ("STATUSPAGO", "PROGRAMARELO")
         return [r for r in self.requests if not r.startswith(reads)]
+
+    def status_with(self, index, value):
+        return "*".join([*self.fields[:index], value, *self.fields[index + 1 :]])
 
     def _effect(self, name, value):
         effects = {
@@ -64,12 +70,17 @@ class Board:
             return "ERRS&"
         if name in self.silent:
             return None
+        if name == "STATUSPAGO" and self.garbled:
+            return self.garbled.pop(0)
         if name == "STATUSPAGO":
             return "*".join(self.fields)
         if name == "PROGRAMARELO":
             return self.schedule
         if name not in self.ignored:
             self._effect(name, value)
+        self.first_command.set()
+        if name in self.mute:
+            return "CM?K&"
         return "GVOK&" if name.startswith("GM") else "CMOK&"
 
     async def handle(self, reader, writer):
@@ -99,12 +110,18 @@ class EspBoard:
 
     def __init__(self, bad_size=False):
         self.port = 0
+        self.connections = 0
+        self.answers = b""
         self.requests = []
         self.bad_size = bad_size
 
     async def handle(self, reader, writer):
+        self.connections += 1
+        # resto de um pedido antigo que o conversor entrega na conexão nova
+        writer.write(b"AT+CIPSEND=0,151\r\nHTTP/1.0 200")
         try:
             while head := await reader.readuntil(b"\r\n\r\n"):
+                self.answers += head
                 if not (match := re.search(rb"\+IPD,0,\d+:GET /\?\d+\*(\S+) ", head)):
                     continue
                 query = match[1].decode()

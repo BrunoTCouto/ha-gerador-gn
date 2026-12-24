@@ -46,7 +46,7 @@ class GnScheduleSensorDescription(SensorEntityDescription):
 
 def _timer_sensor(code: int, key: str) -> GnSensorDescription:
     return GnSensorDescription(
-        key=key, entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.timers[code]
+        key=key, entity_category=EntityCategory.DIAGNOSTIC, value=lambda s: s.timers.get(code)
     )
 
 
@@ -90,7 +90,6 @@ FULL_SENSORS = (
         native_unit_of_measurement=UnitOfTime.MINUTES,
         value=lambda s: s.minutes_since_refuel,
     ),
-    *(_timer_sensor(timer.code, timer.key) for timer in FULL_TIMERS),
 )
 
 
@@ -148,6 +147,8 @@ async def async_setup_entry(
     descriptions = list(SENSORS)
     if entry.runtime_data.client.full:
         descriptions += FULL_SENSORS
+        sent = entry.runtime_data.status.data.timers
+        descriptions += [_timer_sensor(t.code, t.key) for t in FULL_TIMERS if t.code in sent]
         if fuel := _fuel_sensor(entry.options):
             descriptions.append(fuel)
     async_add_entities(GnSensor(entry, d) for d in descriptions)

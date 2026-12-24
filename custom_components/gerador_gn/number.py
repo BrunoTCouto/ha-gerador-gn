@@ -18,8 +18,10 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: GnConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     """Cria os campos editáveis."""
-    timers = TIMERS + (FULL_TIMERS if entry.runtime_data.client.full else ())
-    async_add_entities(GnTimerNumber(entry, timer) for timer in timers)
+    sent = entry.runtime_data.status.data.timers
+    async_add_entities(
+        GnTimerNumber(entry, timer) for timer in TIMERS + FULL_TIMERS if timer.code in sent
+    )
 
 
 class GnTimerNumber(GnEntity[GnCoordinator], NumberEntity):
@@ -38,9 +40,9 @@ class GnTimerNumber(GnEntity[GnCoordinator], NumberEntity):
         self._attr_native_max_value = timer.maximum
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         """Valor da última leitura."""
-        return self.coordinator.data.timers[self._code]
+        return self.coordinator.data.timers.get(self._code)
 
     async def async_set_native_value(self, value: float) -> None:
         """Grava na placa."""

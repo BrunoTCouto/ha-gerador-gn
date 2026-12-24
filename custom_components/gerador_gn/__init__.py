@@ -44,5 +44,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: GnConfigEntry) -> bool:
     """Descarrega as entidades e solta a conexão."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        await entry.runtime_data.client.close()
+        await entry.runtime_data.status.async_close()
     return unloaded

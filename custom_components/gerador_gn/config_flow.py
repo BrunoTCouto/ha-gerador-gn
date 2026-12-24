@@ -7,7 +7,13 @@ from collections.abc import Mapping
 from typing import Any
 
 import probatio as vol
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import (
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OperationNotAllowed,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
@@ -179,13 +185,25 @@ class GnConfigFlow(ConfigFlow, domain=DOMAIN):
         """Testa com a entrada descarregada: dois clientes ao mesmo tempo confundem a placa."""
         if errors := _validate(data):
             return errors
-        await self.hass.config_entries.async_unload(entry.entry_id)
+        address = (data[CONF_HOST], data[CONF_PORT])
+        if any(
+            (other.data[CONF_HOST], other.data[CONF_PORT]) == address
+            for other in self._async_current_entries(include_ignore=False)
+            if other.entry_id != entry.entry_id
+        ):
+            return {"base": "address_in_use"}
         errors = {"base": "cannot_connect"}
         try:
+            async with entry.setup_lock:  # uma carga em andamento não pode ser descarregada
+                pass
+            await self.hass.config_entries.async_unload(entry.entry_id)
             errors = await _try_connection(data)
+        except OperationNotAllowed:
+            errors = {"base": "entry_busy"}
         finally:
-            if errors:
-                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            # não usa reload: ele fecharia a própria tela da senha
+            if errors and entry.state is ConfigEntryState.NOT_LOADED:
+                self.hass.async_create_task(self.hass.config_entries.async_setup(entry.entry_id))
         return errors
 
 

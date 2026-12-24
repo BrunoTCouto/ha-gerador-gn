@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Coroutine
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import time
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -16,20 +17,22 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import GnClient
-from .const import CONF_CONTROL, DOMAIN, SCAN_INTERVAL, SCHEDULE_INTERVAL
+from .const import CONF_CONTROL, DOMAIN, SCAN_INTERVAL, SCHEDULE_INTERVAL, SCHEDULE_RETRY
 from .models import (
     Command,
     GnAuthError,
     GnError,
-    GnNoReplyError,
+    GnFormatError,
     GnSchedule,
     GnStatus,
+    GnUnconfirmedError,
     ScheduleKind,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-AUTOMATIC_ATTEMPTS = 5
+AUTOMATIC_ATTEMPTS = 8
+AUTOMATIC_RESERVED = 3  # tentativas finais, que nunca tiram a placa do automático
 AUTOMATIC_DELAY = 2
 
 
@@ -49,6 +52,12 @@ def _blocked(key: str) -> ServiceValidationError:
     return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
 
 
+def _log_abandoned(task: asyncio.Task[None]) -> None:
+    """Quem pediu já foi embora: o erro só tem o log para aparecer."""
+    if not task.cancelled() and (err := task.exception()):
+        _LOGGER.error("Comando ao gerador terminou com erro: %s", err)
+
+
 def blocked_reason(command: Command, status: GnStatus) -> str | None:
     """Travas do app: devolve a chave da mensagem quando o comando não pode sair agora."""
     needs_automatic = {
@@ -65,6 +74,8 @@ def blocked_reason(command: Command, status: GnStatus) -> str | None:
         return "already_running"
     if command in {Command.STOP, Command.LOAD_TO_GENERATOR} and not status.running:
         return "not_running"
+    # vale também sem rede: apagar a casa pede dois passos, passar a carga e desligar. Por isso
+    # LOAD_TO_GRID não exige rede presente (o app também não): senão não daria para desligar
     if command is Command.STOP and not status.load_on_grid:
         return "load_on_generator"
     if command is Command.CLEAR_FAULT and status.error_code == 0:
@@ -92,7 +103,7 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
 
     async def _async_update_data(self) -> GnStatus:
         try:
-            return await self.client.status()
+            return await self._async_read()
         except GnAuthError as err:
             # não usa ConfigEntryAuthFailed: ela para a leitura, e o monitoramento de um
             # gerador não pode ficar parado esperando alguém ver o aviso
@@ -104,6 +115,22 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
                 translation_key="communication",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    async def _async_read(self) -> GnStatus:
+        """Lê o status, relendo na hora o que chegou corrompido ou diz que a rede caiu.
+
+        O protocolo não tem verificação: um bit trocado em "rede externa" seria um alerta falso.
+        """
+        try:
+            status = await self.client.status()
+        except GnFormatError:
+            return await self.client.status()
+        if self.data and self.data.grid and not status.grid:
+            try:
+                return await self.client.status()
+            except GnError:
+                return status  # na dúvida, avisa
+        return status
 
     @property
     def control_enabled(self) -> bool:
@@ -118,9 +145,9 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
         async with self._busy:
             try:
                 yield
-            except GnNoReplyError as err:
+            except GnUnconfirmedError as err:
                 raise HomeAssistantError(
-                    translation_domain=DOMAIN, translation_key="no_reply"
+                    translation_domain=DOMAIN, translation_key="unconfirmed"
                 ) from err
             except GnError as err:
                 raise HomeAssistantError(
@@ -135,9 +162,29 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
         if not self.control_enabled:
             raise _blocked("control_disabled")
 
+    async def _async_finish(self, operation: Coroutine[Any, Any, None]) -> None:
+        """Leva a operação até o fim mesmo que quem pediu seja cancelado no meio.
+
+        Uma automação reiniciada não pode deixar a placa em manual no meio da volta ao automático.
+        """
+        task = self.hass.async_create_task(operation, f"{DOMAIN} comando")
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            task.add_done_callback(_log_abandoned)
+            raise
+
+    async def async_close(self) -> None:
+        """Espera o comando em andamento e encerra o cliente."""
+        async with self._busy:
+            await self.client.close()
+
     async def async_command(self, command: Command) -> None:
         """Confere as travas numa leitura feita agora e manda o comando."""
         self._require_control()
+        await self._async_finish(self._async_command(command))
+
+    async def _async_command(self, command: Command) -> None:
         async with self._exclusive():
             if reason := blocked_reason(command, await self.client.status()):
                 raise _blocked(reason)
@@ -146,54 +193,64 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
     async def async_return_to_automatic(self) -> None:
         """Volta ao automático; do modo remoto, a placa exige passar pelo manual antes."""
         self._require_control()
-        async with self._exclusive():
-            status = await self.client.status()
-            if status.remote:
-                if status.running or status.cooling or not status.load_on_grid:
-                    raise _blocked("stop_before_automatic")
-                await self.client.command(Command.MANUAL)
-            elif status.automatic:
-                return
-            await self._async_leave_manual()
+        await self._async_finish(self._async_return_to_automatic())
 
-    async def _async_leave_manual(self) -> None:
-        """Insiste: parado em manual, o gerador não parte na falta de energia."""
-        for attempt in range(1, AUTOMATIC_ATTEMPTS + 1):
-            await asyncio.sleep(AUTOMATIC_DELAY)
-            try:
+    async def _async_return_to_automatic(self) -> None:
+        """Insiste até confirmar: parado em manual, o gerador não parte na falta de energia."""
+        async with self._exclusive():
+            sent = manual_seen = False
+            for attempt in range(AUTOMATIC_ATTEMPTS):
+                try:
+                    status = await self.client.status()
+                    if not status.automatic:
+                        manual_seen = sent = True
+                        await self.client.command(Command.AUTOMATIC)
+                    elif not status.remote:
+                        return
+                    elif not manual_seen and attempt < AUTOMATIC_ATTEMPTS - AUTOMATIC_RESERVED:
+                        if status.running or status.cooling or not status.load_on_grid:
+                            raise _blocked("stop_before_automatic")
+                        sent = True
+                        await self.client.command(Command.MANUAL)
+                except GnError as err:
+                    if not sent:
+                        raise
+                    _LOGGER.warning("Volta ao automático, tentativa %s: %s", attempt + 1, err)
+                await asyncio.sleep(AUTOMATIC_DELAY)
+            with suppress(GnError):
                 status = await self.client.status()
                 if status.automatic and not status.remote:
                     return
-                await self.client.command(Command.AUTOMATIC)
-            except GnError as err:
-                _LOGGER.warning("Tentativa %s de voltar ao automático falhou: %s", attempt, err)
-        final: GnStatus | None = None
-        try:
-            await asyncio.sleep(AUTOMATIC_DELAY)
-            final = await self.client.status()
-        except GnError as err:
-            _LOGGER.warning("Não deu para conferir o modo da placa: %s", err)
-        if final is None or not final.automatic or final.remote:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="automatic_not_confirmed"
             )
 
     async def async_write_timer(self, code: int, value: int) -> None:
         """Grava um tempo programável."""
-        async with self._exclusive():
-            await self.client.write_timer(code, value)
+        await self._async_finish(self._async_write(self.client.write_timer(code, value)))
+
+    async def _async_write(self, write: Coroutine[Any, Any, None]) -> None:
+        try:
+            async with self._exclusive():
+                await write
+        finally:
+            write.close()  # recusado por "ocupado": a escrita nem começou
 
     async def async_write_clock(self) -> None:
         """Acerta o relógio da placa pelo do Home Assistant."""
         self._require_control()
-        async with self._exclusive():
-            await self.client.write_clock(dt_util.now())
+        await self._async_finish(self._async_write(self.client.write_clock(dt_util.now())))
 
     async def async_write_program(
         self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
     ) -> None:
         """Troca a programação e lê de volta para confirmar."""
         self._require_control()
+        await self._async_finish(self._async_write_program(kind, days, start, end))
+
+    async def _async_write_program(
+        self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
+    ) -> None:
         async with self._exclusive():
             current = await self.client.schedule()
             try:
@@ -201,7 +258,11 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
             except ValueError as err:
                 raise _blocked("invalid_program") from err
             await self.client.write_schedule(wanted)
-            if not (await self.client.schedule()).same_program(wanted):
+            try:
+                confirmed = (await self.client.schedule()).same_program(wanted)
+            except GnError:
+                confirmed = False
+            if not confirmed:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="program_not_confirmed"
                 )
@@ -236,11 +297,13 @@ class GnScheduleCoordinator(DataUpdateCoordinator[GnScheduleData]):
         try:
             schedule = await self.client.schedule()
         except GnError as err:
+            self.update_interval = SCHEDULE_RETRY
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="communication",
                 translation_placeholders={"error": str(err)},
             ) from err
+        self.update_interval = SCHEDULE_INTERVAL
         drift = None
         if schedule.board_time:
             # a placa só tem minutos: compara com o minuto atual

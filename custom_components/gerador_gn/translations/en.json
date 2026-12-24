@@ -48,7 +48,9 @@
       "cannot_connect": "The board did not answer through the converter.",
       "invalid_auth": "The board rejected the password.",
       "invalid_host": "Use only the IP or host name, without http:// or port.",
-      "invalid_password": "The password has 8 letters or numbers."
+      "invalid_password": "The password has 8 letters or numbers.",
+      "address_in_use": "Another entry already uses this address and port.",
+      "entry_busy": "The integration is still loading. Try again in a few seconds."
     },
     "abort": {
       "already_configured": "This converter is already configured.",
@@ -294,10 +296,7 @@
       "message": "The board rejected the password."
     },
     "communication": {
-      "message": "Communication with the board failed: {error}"
-    },
-    "no_reply": {
-      "message": "The command was sent but the board did not reply. Check the generator state before trying again."
+      "message": "The board could not be read: {error}"
     },
     "busy": {
       "message": "Another command is still running. Wait a moment."
@@ -327,7 +326,7 @@
       "message": "Move the load to the grid and stop the generator before returning to automatic."
     },
     "automatic_not_confirmed": {
-      "message": "ATTENTION: the board did not confirm automatic mode and may be in manual. In manual the generator does not start in an outage."
+      "message": "ATTENTION: the board did not confirm automatic mode and may be in manual or remote. In manual the generator does not start in an outage."
     },
     "invalid_program": {
       "message": "Choose at least one day and different start and end times."
@@ -337,6 +336,9 @@
     },
     "entry_not_loaded": {
       "message": "The generator is not loaded."
+    },
+    "unconfirmed": {
+      "message": "The request was sent but the board did not confirm it. It may have been carried out: check the generator before trying again."
     }
   },
   "services": {

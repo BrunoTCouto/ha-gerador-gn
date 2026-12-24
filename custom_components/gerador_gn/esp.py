@@ -16,7 +16,7 @@ import logging
 import re
 
 from .api import MAX_REPLY, TIMEOUT, GnClient
-from .models import GnError, GnNoReplyError
+from .models import GnError, GnUnconfirmedError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,7 +32,6 @@ class GnEspClient(GnClient):
         self._ip = host.encode()
         self._writer: asyncio.StreamWriter | None = None
         self._task: asyncio.Task[None] | None = None
-        self._lock = asyncio.Lock()
         self._write_lock = asyncio.Lock()
         self._buf = b""
         self._sending: int | None = None  # bytes que faltam do corpo de um CIPSEND
@@ -60,8 +59,7 @@ class GnEspClient(GnClient):
         self._buf, self._sending, self._body = b"", None, b""
         _LOGGER.debug("conectado a %s:%s", self.host, self.port)
 
-    async def close(self) -> None:
-        """Para a leitura e solta a conexão."""
+    async def _disconnect(self) -> None:
         task, self._task = self._task, None
         if task:
             task.cancel()
@@ -150,31 +148,31 @@ class GnEspClient(GnClient):
 
     # ------------------------------------------------------ pedidos HTTP
     async def _exchange(self, request: str) -> str:
-        async with self._lock:
-            if not self.connected:
-                try:
-                    await self._connect()
-                except (OSError, TimeoutError, GnError) as err:
-                    await self.close()
-                    raise GnError(f"sem conexão com {self.host}:{self.port}: {err!r}") from err
-            req = (f"GET {request} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n\r\n").encode()
-            loop = asyncio.get_running_loop()
-            self._reply = loop.create_future()
-            self._closed.clear()
+        if not self.connected:
             try:
-                await self._send(b"%d,CONNECT\r\n" % LINK)
-                await self._send(b"\r\n+IPD,%d,%d:" % (LINK, len(req)) + req)
-                body = await asyncio.wait_for(self._reply, TIMEOUT)
-            except (TimeoutError, OSError, GnError) as err:
-                await self.close()
-                raise GnNoReplyError(f"a placa não respondeu: {err!r}") from err
-            finally:
-                self._reply = None
-            # a placa fecha o link sozinha logo depois; espera para não atropelar
-            try:
-                await asyncio.wait_for(self._closed.wait(), 2)
-            except TimeoutError:
-                # a resposta já chegou: se a conexão caiu agora, o próximo pedido reabre
-                with contextlib.suppress(OSError, GnError):
-                    await self._send(b"%d,CLOSED\r\n" % LINK)
-            return body.decode("latin-1")
+                await self._connect()
+            except (OSError, TimeoutError, GnError) as err:
+                await self._disconnect()
+                raise GnError(f"sem conexão com {self.host}:{self.port}: {err!r}") from err
+        req = f"GET {request} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n\r\n".encode()
+        self._reply = reply = asyncio.get_running_loop().create_future()
+        self._closed.clear()
+        try:
+            await self._send(b"%d,CONNECT\r\n" % LINK)
+            await self._send(b"\r\n+IPD,%d,%d:" % (LINK, len(req)) + req)
+            body = await asyncio.wait_for(reply, TIMEOUT)
+        except (TimeoutError, OSError, GnError) as err:
+            await self._disconnect()
+            raise GnUnconfirmedError(f"a placa não respondeu: {err!r}") from err
+        finally:
+            self._reply = None
+            if not reply.cancel() and not reply.cancelled():
+                reply.exception()  # marca como vista, se o envio falhou antes da espera
+        # a placa fecha o link sozinha logo depois; espera para não atropelar
+        try:
+            await asyncio.wait_for(self._closed.wait(), 2)
+        except TimeoutError:
+            # a resposta já chegou: se a conexão caiu agora, o próximo pedido reabre
+            with contextlib.suppress(OSError, GnError):
+                await self._send(b"%d,CLOSED\r\n" % LINK)
+        return body.decode("latin-1")
