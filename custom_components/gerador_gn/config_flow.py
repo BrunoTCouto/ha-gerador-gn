@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -15,7 +16,7 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -152,8 +153,8 @@ class GnConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**entry.data, **user_input}
-            if not (errors := await self._async_test_replacing(entry, data)):
-                return self.async_update_reload_and_abort(entry, data=data)
+            if not (errors := await self._async_replace(entry, data)):
+                return self.async_abort(reason="reconfigure_successful")
         shown = {k: v for k, v in (user_input or entry.data).items() if k != CONF_PASSWORD}
         return self.async_show_form(
             step_id="reconfigure",
@@ -173,16 +174,14 @@ class GnConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**entry.data, **user_input}
-            if not (errors := await self._async_test_replacing(entry, data)):
-                return self.async_update_reload_and_abort(entry, data=data)
+            if not (errors := await self._async_replace(entry, data)):
+                return self.async_abort(reason="reauth_successful")
         return self.async_show_form(
             step_id="reauth_confirm", data_schema=REAUTH_SCHEMA, errors=errors
         )
 
-    async def _async_test_replacing(
-        self, entry: GnConfigEntry, data: dict[str, Any]
-    ) -> dict[str, str]:
-        """Testa com a entrada descarregada: dois clientes ao mesmo tempo confundem a placa."""
+    async def _async_replace(self, entry: GnConfigEntry, data: dict[str, Any]) -> dict[str, str]:
+        """Testa os dados novos e só então troca."""
         if errors := _validate(data):
             return errors
         address = (data[CONF_HOST], data[CONF_PORT])
@@ -192,19 +191,30 @@ class GnConfigFlow(ConfigFlow, domain=DOMAIN):
             if other.entry_id != entry.entry_id
         ):
             return {"base": "address_in_use"}
-        errors = {"base": "cannot_connect"}
-        try:
-            async with entry.setup_lock:  # uma carga em andamento não pode ser descarregada
-                pass
-            await self.hass.config_entries.async_unload(entry.entry_id)
-            errors = await _try_connection(data)
-        except OperationNotAllowed:
-            errors = {"base": "entry_busy"}
-        finally:
-            # não usa reload: ele fecharia a própria tela da senha
-            if errors and entry.state is ConfigEntryState.NOT_LOADED:
-                self.hass.async_create_task(self.hass.config_entries.async_setup(entry.entry_id))
-        return errors
+        # fechar a tela cancela este passo: a troca segue até o fim, senão a entrada ficaria
+        # descarregada, e o gerador sem monitoramento, até alguém reiniciar o Home Assistant
+        return await asyncio.shield(
+            self.hass.async_create_task(_async_swap(self.hass, entry, data), f"{DOMAIN} troca")
+        )
+
+
+async def _async_swap(
+    hass: HomeAssistant, entry: GnConfigEntry, data: dict[str, Any]
+) -> dict[str, str]:
+    """Descarrega, testa, salva e recarrega: dois clientes ao mesmo tempo confundem a placa."""
+    try:
+        async with entry.setup_lock:  # uma carga em andamento não pode ser descarregada
+            pass
+        await hass.config_entries.async_unload(entry.entry_id)
+        if not (errors := await _try_connection(data)):
+            hass.config_entries.async_update_entry(entry, data=data)
+    except OperationNotAllowed:
+        return {"base": "entry_busy"}
+    finally:
+        # não usa reload: ele fecharia a própria tela da senha
+        if entry.state is ConfigEntryState.NOT_LOADED:
+            hass.async_create_task(hass.config_entries.async_setup(entry.entry_id))
+    return errors
 
 
 class GnOptionsFlow(OptionsFlowWithReload):

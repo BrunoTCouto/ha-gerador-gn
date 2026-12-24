@@ -71,6 +71,16 @@ def _flag(fields: tuple[str, ...], index: int, width: int = 3) -> bool:
     return value == 1
 
 
+def _battery(value: str) -> float:
+    """Aceita qualquer largura: não se sabe se a placa manda 095 ou 95 com a bateria fraca.
+
+    Recusar o status inteiro justo nessa hora seria pior que um valor errado no gráfico.
+    """
+    if not (value.isascii() and value.isdigit() and len(value) <= 3):
+        raise GnFormatError(f"bateria inválida: {value[:12]!r}")
+    return int(value) / 10
+
+
 @dataclass(frozen=True)
 class GnStatus:
     """Uma leitura do status."""
@@ -109,7 +119,7 @@ class GnStatus:
         return cls(
             raw=fields,
             timers=timers,
-            battery=_number(fields, base, 3) / 10,
+            battery=_battery(fields[base]),
             error_code=_number(fields, base + 1, 3),
             hour_meter=_number(fields, base + 2, 5),
             load_on_grid=_flag(fields, base + 3),
@@ -120,6 +130,19 @@ class GnStatus:
             firmware=fields[base + 9],
             remote=_flag(fields, 21, 2) if full else None,
             minutes_since_refuel=_number(fields, 20, 4) * 10 if full else None,
+        )
+
+    @property
+    def signals(self) -> tuple[bool | int | None, ...]:
+        """O que dispara alerta ou libera comando."""
+        return (
+            self.load_on_grid,
+            self.running,
+            self.grid,
+            self.cooling,
+            self.automatic,
+            self.remote,
+            self.error_code,
         )
 
     @property

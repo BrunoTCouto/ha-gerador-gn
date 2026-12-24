@@ -11,7 +11,8 @@ from datetime import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -34,6 +35,7 @@ _LOGGER = logging.getLogger(__name__)
 AUTOMATIC_ATTEMPTS = 8
 AUTOMATIC_RESERVED = 3  # tentativas finais, que nunca tiram a placa do automático
 AUTOMATIC_DELAY = 2
+SCHEDULE_RETRIES = 5
 
 
 @dataclass
@@ -117,19 +119,18 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
             ) from err
 
     async def _async_read(self) -> GnStatus:
-        """Lê o status, relendo na hora o que chegou corrompido ou diz que a rede caiu.
+        """Lê o status e confirma na hora qualquer mudança que dispare alerta.
 
-        O protocolo não tem verificação: um bit trocado em "rede externa" seria um alerta falso.
+        O protocolo não tem verificação: um bit trocado em "rede externa" ou no código de erro
+        seria um alerta crítico falso.
         """
         try:
             status = await self.client.status()
         except GnFormatError:
-            return await self.client.status()
-        if self.data and self.data.grid and not status.grid:
-            try:
+            status = await self.client.status()
+        if self.data and status.signals != self.data.signals:
+            with suppress(GnError):  # sem a confirmação vale a primeira: na dúvida, avisa
                 return await self.client.status()
-            except GnError:
-                return status  # na dúvida, avisa
         return status
 
     @property
@@ -163,11 +164,17 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
             raise _blocked("control_disabled")
 
     async def _async_finish(self, operation: Coroutine[Any, Any, None]) -> None:
-        """Leva a operação até o fim mesmo que quem pediu seja cancelado no meio.
+        """Leva a operação até o fim mesmo que quem pediu seja cancelado, ou o HA pare, no meio.
 
         Uma automação reiniciada não pode deixar a placa em manual no meio da volta ao automático.
         """
         task = self.hass.async_create_task(operation, f"{DOMAIN} comando")
+
+        async def wait_before_stop(_event: Event) -> None:
+            await asyncio.wait({task})
+
+        remove = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, wait_before_stop)
+        task.add_done_callback(lambda _task: remove())
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -182,13 +189,11 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
     async def async_command(self, command: Command) -> None:
         """Confere as travas numa leitura feita agora e manda o comando."""
         self._require_control()
-        await self._async_finish(self._async_command(command))
-
-    async def _async_command(self, command: Command) -> None:
         async with self._exclusive():
             if reason := blocked_reason(command, await self.client.status()):
                 raise _blocked(reason)
-            await self.client.command(command)
+            # daqui para trás dá para cancelar; um pedido já enviado vai até a resposta
+            await self._async_finish(self.client.command(command))
 
     async def async_return_to_automatic(self) -> None:
         """Volta ao automático; do modo remoto, a placa exige passar pelo manual antes."""
@@ -198,20 +203,28 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
     async def _async_return_to_automatic(self) -> None:
         """Insiste até confirmar: parado em manual, o gerador não parte na falta de energia."""
         async with self._exclusive():
-            sent = manual_seen = False
+            sent = manual_seen = settled = False
             for attempt in range(AUTOMATIC_ATTEMPTS):
                 try:
                     status = await self.client.status()
                     if not status.automatic:
-                        manual_seen = sent = True
+                        settled, manual_seen, sent = False, True, True
                         await self.client.command(Command.AUTOMATIC)
                     elif not status.remote:
-                        return
-                    elif not manual_seen and attempt < AUTOMATIC_ATTEMPTS - AUTOMATIC_RESERVED:
-                        if status.running or status.cooling or not status.load_on_grid:
+                        # se MODOMANUAL saiu e o manual ainda não apareceu, a placa pode estar a
+                        # caminho dele: só acredita em duas leituras seguidas
+                        if not sent or manual_seen or settled:
+                            return
+                        settled = True
+                    else:
+                        settled = False
+                        unsafe = status.running or status.cooling or not status.load_on_grid
+                        if unsafe and not sent:
                             raise _blocked("stop_before_automatic")
-                        sent = True
-                        await self.client.command(Command.MANUAL)
+                        last_calls = attempt >= AUTOMATIC_ATTEMPTS - AUTOMATIC_RESERVED
+                        if not (unsafe or manual_seen or last_calls):
+                            sent = True
+                            await self.client.command(Command.MANUAL)
                 except GnError as err:
                     if not sent:
                         raise
@@ -227,37 +240,27 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
 
     async def async_write_timer(self, code: int, value: int) -> None:
         """Grava um tempo programável."""
-        await self._async_finish(self._async_write(self.client.write_timer(code, value)))
-
-    async def _async_write(self, write: Coroutine[Any, Any, None]) -> None:
-        try:
-            async with self._exclusive():
-                await write
-        finally:
-            write.close()  # recusado por "ocupado": a escrita nem começou
+        async with self._exclusive():
+            await self._async_finish(self.client.write_timer(code, value))
 
     async def async_write_clock(self) -> None:
         """Acerta o relógio da placa pelo do Home Assistant."""
         self._require_control()
-        await self._async_finish(self._async_write(self.client.write_clock(dt_util.now())))
+        async with self._exclusive():
+            await self._async_finish(self.client.write_clock(dt_util.now()))
 
     async def async_write_program(
         self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
     ) -> None:
         """Troca a programação e lê de volta para confirmar."""
         self._require_control()
-        await self._async_finish(self._async_write_program(kind, days, start, end))
-
-    async def _async_write_program(
-        self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
-    ) -> None:
         async with self._exclusive():
             current = await self.client.schedule()
             try:
                 wanted = current.with_program(kind, days, start, end)
             except ValueError as err:
                 raise _blocked("invalid_program") from err
-            await self.client.write_schedule(wanted)
+            await self._async_finish(self.client.write_schedule(wanted))
             try:
                 confirmed = (await self.client.schedule()).same_program(wanted)
             except GnError:
@@ -292,17 +295,21 @@ class GnScheduleCoordinator(DataUpdateCoordinator[GnScheduleData]):
             always_update=False,
         )
         self.client = client
+        self._failures = 0
 
     async def _async_update_data(self) -> GnScheduleData:
         try:
             schedule = await self.client.schedule()
         except GnError as err:
-            self.update_interval = SCHEDULE_RETRY
+            self._failures += 1
+            retry = self._failures <= SCHEDULE_RETRIES  # firmware sem agenda não responde nunca
+            self.update_interval = SCHEDULE_RETRY if retry else SCHEDULE_INTERVAL
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="communication",
                 translation_placeholders={"error": str(err)},
             ) from err
+        self._failures = 0
         self.update_interval = SCHEDULE_INTERVAL
         drift = None
         if schedule.board_time:

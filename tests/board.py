@@ -27,6 +27,16 @@ class Board:
         self.mute = set()  # executados, mas a confirmação se perde
         self.garbled = []  # próximas leituras de status, no lugar da verdadeira
         self.ignored = set()  # comandos confirmados que não mudam nada
+        self.effects = {
+            "LIGARGERA": {"running": "001", "remote": "01"},
+            "DESLIGARGERA": {"running": "000", "remote": "01"},
+            "CARGAREDE": {"load": "001", "remote": "01"},
+            "CARGAGERADOR": {"load": "000", "remote": "01"},
+            "MODOMANUAL": {"automatic": "000", "remote": "00"},
+            "MODOAUTOMA": {"automatic": "001"},
+            "RESETFAL": {"error": "000"},
+            "RESETTAN": {"fuel": "0000"},
+        }
         self.first_command = asyncio.Event()
         self.open = 0
         self.max_open = 0
@@ -47,17 +57,7 @@ class Board:
         return "*".join([*self.fields[:index], value, *self.fields[index + 1 :]])
 
     def _effect(self, name, value):
-        effects = {
-            "LIGARGERA": {"running": "001", "remote": "01"},
-            "DESLIGARGERA": {"running": "000", "remote": "01"},
-            "CARGAREDE": {"load": "001", "remote": "01"},
-            "CARGAGERADOR": {"load": "000", "remote": "01"},
-            "MODOMANUAL": {"automatic": "000", "remote": "00"},
-            "MODOAUTOMA": {"automatic": "001"},
-            "RESETFAL": {"error": "000"},
-            "RESETTAN": {"fuel": "0000"},
-        }
-        self.set(**effects.get(name, {}))
+        self.set(**self.effects.get(name, {}))
         if name == "RECEBEPROG":
             parts = [value[:3], value[3:6], *re.findall("..", value[6:])]
             self.schedule = "CONFIGPAGO&*" + "*".join([*parts, *SCHEDULE.split("*")[11:]])

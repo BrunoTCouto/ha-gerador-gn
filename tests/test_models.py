@@ -63,7 +63,7 @@ def test_older_firmware_without_the_optional_timers():
     assert max(s.timers) == 9
 
 
-@pytest.mark.parametrize("index", [*range(1, 17), 18, 20, 21, 22, 24, 25])
+@pytest.mark.parametrize("index", [*range(1, 10), *range(11, 17), 18, 20, 21, 22, 24, 25])
 def test_lost_byte_is_an_error(index):
     fields = STATUS_FULL.split("*")
     fields[index] = fields[index][1:]
@@ -79,6 +79,10 @@ def test_each_flag_comes_from_its_own_field():
             fields[other] = "001" if other == index else "000"
         status = GnStatus.parse("*".join(fields))
         assert [n for n in names.values() if getattr(status, n)] == [names[index]]
+
+
+def test_weak_battery_without_leading_zero():
+    assert GnStatus.parse(STATUS_FULL.replace("*132*", "*95*")).battery == 9.5
 
 
 def test_refuel_counter_is_in_tens_of_minutes():

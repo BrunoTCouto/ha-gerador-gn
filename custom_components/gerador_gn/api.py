@@ -12,6 +12,7 @@ from .models import (
     Command,
     GnAuthError,
     GnError,
+    GnFormatError,
     GnSchedule,
     GnStatus,
     GnUnconfirmedError,
@@ -23,6 +24,13 @@ TIMEOUT = 10
 MAX_REPLY = 8192  # a maior resposta conhecida tem menos de 300 bytes
 
 _CONTENT_LENGTH = re.compile(rb"\r\ncontent-length:[ \t]*(\d{1,5})[ \t]*\r\n", re.IGNORECASE)
+
+
+def _missing(data: bytes) -> int | None:
+    """Quantos bytes faltam para o Content-Length; None se a resposta não informa."""
+    head, separator, body = data.partition(b"\r\n\r\n")
+    size = _CONTENT_LENGTH.search(head + b"\r\n") if separator else None
+    return max(0, int(size[1]) - len(body)) if size else None
 
 
 class GnClient(ABC):
@@ -68,7 +76,10 @@ class GnClient(ABC):
             raise GnError(str(err)) from err  # leitura não executa nada: é só falha
 
     async def _confirm(self, query: str, *accepted: str) -> None:
-        text = await self._request(query)
+        try:
+            text = await self._request(query)
+        except GnFormatError as err:
+            raise GnUnconfirmedError(str(err)) from err
         if not any(reply in text for reply in accepted):
             raise GnUnconfirmedError(f"a placa não confirmou {query.partition('&')[0]}")
 
@@ -136,8 +147,8 @@ class GnHttpClient(GnClient):
                     data += chunk
                     if len(data) > MAX_REPLY:
                         raise GnUnconfirmedError("resposta grande demais para ser da placa")
-                    head, separator, body = data.partition(b"\r\n\r\n")
-                    size = _CONTENT_LENGTH.search(head + b"\r\n") if separator else None
-                    if size and len(body) >= int(size[1]):
+                    if _missing(data) == 0:
                         break
+        if _missing(data):
+            raise GnFormatError("resposta cortada")
         return data

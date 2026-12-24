@@ -48,7 +48,8 @@ Leia antes de usar:
   desliga em resfriamento, não desliga com a casa no gerador, manda um comando por vez e
   nunca repete sozinha um comando de partida.
 - Com a casa no gerador, desligar pede dois passos: passar a carga para a rede e desligar. Sem
-  luz na rua, o primeiro já apaga a casa.
+  luz na rua, o primeiro já apaga a casa. Se o Home Assistant ou a rede local não estiverem num
+  nobreak, eles caem junto, e o segundo passo só dá para fazer no painel do gerador.
 - Os tempos programáveis (campos desativados) não dependem desta opção.
 - O comando do app que deixa a casa sem rede e sem gerador ficou de fora.
 

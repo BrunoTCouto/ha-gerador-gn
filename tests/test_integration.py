@@ -86,6 +86,20 @@ async def test_one_bad_reading_is_read_again(hass, make_entry, board, garbage):
     assert state(hass, "binary_sensor", "rede_externa") == "on"
 
 
+async def test_one_flipped_error_code_is_not_a_fault(hass, make_entry, board):
+    await make_entry()
+    board.garbled = [board.status_with(11, "001")]
+    await tick(hass)
+    assert state(hass, "binary_sensor", "falha") == "off"
+
+
+async def test_outage_is_reported_even_without_the_second_reading(hass, make_entry, board):
+    await make_entry()
+    board.garbled = [board.status_with(15, "000"), "lixo"]
+    await tick(hass)
+    assert state(hass, "binary_sensor", "rede_externa") == "off"
+
+
 async def test_real_outage_shows_in_the_same_reading(hass, make_entry, board):
     await make_entry()
     board.set(grid="000")
@@ -211,6 +225,84 @@ async def test_cancelled_script_does_not_leave_the_board_in_manual(
     assert board.commands == ["MODOMANUAL&", "MODOAUTOMA&"]
 
 
+async def test_home_assistant_stop_waits_for_the_return(hass, make_entry, board, monkeypatch):
+    monkeypatch.setattr(coordinator, "AUTOMATIC_DELAY", 0.3)
+    await make_entry()
+    board.set(remote="01")
+    caller = asyncio.create_task(press(hass, "voltar_ao_automatico"))
+    await board.first_command.wait()
+    await hass.async_stop(force=True)
+    await asyncio.gather(caller, return_exceptions=True)
+    assert board.commands == ["MODOMANUAL&", "MODOAUTOMA&"]
+
+
+async def test_start_cancelled_before_leaving_does_not_leave(hass, make_entry, board):
+    entry = await make_entry()
+    hold = asyncio.Event()
+    client = entry.runtime_data.client
+    read = client.status
+
+    async def slow():
+        await hold.wait()
+        return await read()
+
+    with patch.object(client, "status", slow):
+        caller = asyncio.create_task(press(hass, "ligar"))
+        await asyncio.sleep(0.05)
+        caller.cancel()
+        hold.set()
+        await asyncio.gather(caller, return_exceptions=True)
+        await hass.async_block_till_done()
+    assert board.commands == []
+
+
+@pytest.mark.parametrize("engine", ["000", "001"])
+@pytest.mark.parametrize("remote", ["00", "01"])
+async def test_board_slow_to_enter_manual(hass, make_entry, board, remote, engine):
+    """O manual aparece uma leitura depois, com o remoto já baixado ou o motor ligando no meio."""
+    await make_entry()
+    board.set(remote="01")
+    board.effects["MODOMANUAL"] = {"remote": remote, "running": engine}
+    reply, reads = board.reply, 0
+
+    def slow(path):
+        nonlocal reads
+        answer = reply(path)
+        if "STATUSPAGO" in path and board.commands == ["MODOMANUAL&"]:
+            reads += 1
+            if reads == 1:
+                board.set(automatic="000", remote="00")
+                board.effects["MODOMANUAL"] = {"automatic": "000", "remote": "00"}
+        return answer
+
+    board.reply = slow
+    await press(hass, "voltar_ao_automatico")
+    assert (board.fields[18], board.fields[21]) == ("001", "00")
+    assert board.commands[-1] == "MODOAUTOMA&"
+
+
+@pytest.mark.parametrize("readings", [1, 5])
+async def test_remote_flag_slow_to_clear(hass, make_entry, board, readings):
+    await make_entry()
+    board.set(remote="01")
+    board.effects["MODOMANUAL"] = {"automatic": "000"}
+    reply, left = board.reply, readings
+
+    def slow(path):
+        nonlocal left
+        answer = reply(path)
+        if "STATUSPAGO" in path and "MODOAUTOMA&" in board.commands:
+            left -= 1
+            if left == 0:
+                board.set(remote="00")
+        return answer
+
+    board.reply = slow
+    await press(hass, "voltar_ao_automatico")
+    # visto o manual uma vez, nunca volta para ele
+    assert board.commands == ["MODOMANUAL&", "MODOAUTOMA&"]
+
+
 async def test_unload_waits_for_the_command(hass, make_entry, board, monkeypatch):
     monkeypatch.setattr(coordinator, "AUTOMATIC_DELAY", 0.05)
     entry = await make_entry()
@@ -280,11 +372,21 @@ async def test_number_writes_to_the_board(hass, make_entry, board):
 
 async def test_schedule_that_fails_at_start_is_retried_soon(hass, make_entry, board):
     good, board.schedule = board.schedule, "CONFIGPAGO&*0"
-    await make_entry()
+    entry = await make_entry()
     assert state(hass, "sensor", "programacao") == "unavailable"
+    schedule = entry.runtime_data.schedule
+    assert schedule.update_interval == const.SCHEDULE_RETRY
     board.schedule = good
     await tick(hass, 65)
     assert state(hass, "sensor", "programacao") == "nenhuma"
+
+
+async def test_firmware_without_schedule_is_not_insisted_on(hass, make_entry, board):
+    board.schedule = "CONFIGPAGO&*0"
+    schedule = (await make_entry()).runtime_data.schedule
+    for _ in range(coordinator.SCHEDULE_RETRIES):
+        await schedule.async_refresh()
+    assert schedule.update_interval == const.SCHEDULE_INTERVAL
 
 
 async def test_esp_mode_only_reads(hass, make_entry):
@@ -422,6 +524,32 @@ async def test_reconfigure_tests_before_saving(hass, make_entry, board):
     assert entry.data[CONF_PASSWORD] == PASSWORD  # em branco mantém a atual
     assert states == [ConfigEntryState.NOT_LOADED] * 2  # nunca dois clientes na placa
     assert entry.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize("password", [PASSWORD, "99999999"])
+async def test_closing_the_form_does_not_stop_the_readings(
+    hass, make_entry, board, monkeypatch, password
+):
+    monkeypatch.setattr(api, "TIMEOUT", 0.3)
+    entry = await make_entry()
+    board.silent.add("STATUSPAGO")
+    result = await entry.start_reconfigure_flow(hass)
+    reading = asyncio.create_task(entry.runtime_data.status.async_refresh())
+    await asyncio.sleep(0.05)
+    data = {CONF_HOST: "127.0.0.1", CONF_PORT: board.port, CONF_MODE: MODE_HTTP}
+    form = asyncio.create_task(
+        hass.config_entries.flow.async_configure(
+            result["flow_id"], {**data, CONF_PASSWORD: password}
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert entry.state is ConfigEntryState.UNLOAD_IN_PROGRESS
+    form.cancel()
+    board.silent.clear()
+    await asyncio.gather(form, reading, return_exceptions=True)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert state(hass, "binary_sensor", "rede_externa") == "on"
 
 
 async def test_failed_reconfigure_goes_back_to_the_old_data(hass, make_entry, board):

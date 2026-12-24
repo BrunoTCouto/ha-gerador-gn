@@ -6,9 +6,15 @@ import pytest
 from custom_components.gerador_gn import api
 from custom_components.gerador_gn.api import GnHttpClient
 from custom_components.gerador_gn.esp import GnEspClient
-from custom_components.gerador_gn.models import Command, GnAuthError, GnError, GnUnconfirmedError
+from custom_components.gerador_gn.models import (
+    Command,
+    GnAuthError,
+    GnError,
+    GnFormatError,
+    GnUnconfirmedError,
+)
 
-from .board import PASSWORD, EspBoard
+from .board import PASSWORD, STATUS_FULL, EspBoard
 from .conftest import serve
 
 
@@ -49,6 +55,36 @@ async def test_silence_on_a_reading_is_a_plain_failure(board, monkeypatch):
     with pytest.raises(GnError) as err:
         await GnHttpClient("127.0.0.1", board.port, PASSWORD).status()
     assert not isinstance(err.value, GnUnconfirmedError)
+
+
+async def test_reply_shorter_than_announced_is_an_error(monkeypatch):
+    monkeypatch.setattr(api, "TIMEOUT", 0.2)
+
+    async def short(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        body = "*".join(STATUS_FULL.split("*")[:23]) + "*"
+        writer.write(f"HTTP/1.0 200 OK\r\nContent-Length: 122\r\n\r\n\r\n{body}".encode())
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(short, "127.0.0.1", 0)
+    client = GnHttpClient("127.0.0.1", server.sockets[0].getsockname()[1], PASSWORD)
+    with pytest.raises(GnFormatError):
+        await client.status()
+    with pytest.raises(GnUnconfirmedError):
+        await client.command(Command.START)
+    server.close()
+
+
+async def test_close_waits_for_the_request_in_progress(board, monkeypatch):
+    monkeypatch.setattr(api, "TIMEOUT", 0.3)
+    board.silent.add("STATUSPAGO")
+    client = GnHttpClient("127.0.0.1", board.port, PASSWORD)
+    reading = asyncio.create_task(client.status())
+    await asyncio.sleep(0.05)
+    await client.close()
+    assert reading.done()
+    await asyncio.gather(reading, return_exceptions=True)
 
 
 async def test_closed_client_refuses_requests(board):
