@@ -102,6 +102,7 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
         )
         self.client = client
         self._busy = asyncio.Lock()
+        self._sending: asyncio.Task[None] | None = None
 
     async def _async_update_data(self) -> GnStatus:
         try:
@@ -141,7 +142,8 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
     @asynccontextmanager
     async def _exclusive(self) -> AsyncIterator[None]:
         """Um comando por vez: o segundo toque é recusado, não vai para a fila."""
-        if self._busy.locked():
+        # quem pediu pode ter sido cancelado com o envio no ar: a vez só é livre com a resposta
+        if self._busy.locked() or (self._sending and not self._sending.done()):
             raise _blocked("busy")
         async with self._busy:
             try:
@@ -163,12 +165,16 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
         if not self.control_enabled:
             raise _blocked("control_disabled")
 
-    async def _async_finish(self, operation: Coroutine[Any, Any, None]) -> None:
+    async def _async_send(self, request: Coroutine[Any, Any, None]) -> None:
+        """Manda um pedido; enquanto ele estiver no ar, outro comando é recusado."""
+        self._sending = self.hass.async_create_task(request, f"{DOMAIN} envio")
+        await self._async_finish(self._sending)
+
+    async def _async_finish(self, task: asyncio.Task[None]) -> None:
         """Leva a operação até o fim mesmo que quem pediu seja cancelado, ou o HA pare, no meio.
 
         Uma automação reiniciada não pode deixar a placa em manual no meio da volta ao automático.
         """
-        task = self.hass.async_create_task(operation, f"{DOMAIN} comando")
 
         async def wait_before_stop(_event: Event) -> None:
             await asyncio.wait({task})
@@ -176,10 +182,11 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
         remove = self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, wait_before_stop)
         task.add_done_callback(lambda _task: remove())
         try:
-            await asyncio.shield(task)
+            await asyncio.wait({task})  # cancelar a espera não cancela a task
         except asyncio.CancelledError:
             task.add_done_callback(_log_abandoned)
             raise
+        task.result()
 
     async def async_close(self) -> None:
         """Espera o comando em andamento e encerra o cliente."""
@@ -193,12 +200,14 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
             if reason := blocked_reason(command, await self.client.status()):
                 raise _blocked(reason)
             # daqui para trás dá para cancelar; um pedido já enviado vai até a resposta
-            await self._async_finish(self.client.command(command))
+            await self._async_send(self.client.command(command))
 
     async def async_return_to_automatic(self) -> None:
         """Volta ao automático; do modo remoto, a placa exige passar pelo manual antes."""
         self._require_control()
-        await self._async_finish(self._async_return_to_automatic())
+        await self._async_finish(
+            self.hass.async_create_task(self._async_return_to_automatic(), f"{DOMAIN} automático")
+        )
 
     async def _async_return_to_automatic(self) -> None:
         """Insiste até confirmar: parado em manual, o gerador não parte na falta de energia."""
@@ -241,13 +250,13 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
     async def async_write_timer(self, code: int, value: int) -> None:
         """Grava um tempo programável."""
         async with self._exclusive():
-            await self._async_finish(self.client.write_timer(code, value))
+            await self._async_send(self.client.write_timer(code, value))
 
     async def async_write_clock(self) -> None:
         """Acerta o relógio da placa pelo do Home Assistant."""
         self._require_control()
         async with self._exclusive():
-            await self._async_finish(self.client.write_clock(dt_util.now()))
+            await self._async_send(self.client.write_clock(dt_util.now()))
 
     async def async_write_program(
         self, kind: ScheduleKind, days: list[str], start: time | None, end: time | None
@@ -260,7 +269,7 @@ class GnCoordinator(DataUpdateCoordinator[GnStatus]):
                 wanted = current.with_program(kind, days, start, end)
             except ValueError as err:
                 raise _blocked("invalid_program") from err
-            await self._async_finish(self.client.write_schedule(wanted))
+            await self._async_send(self.client.write_schedule(wanted))
             try:
                 confirmed = (await self.client.schedule()).same_program(wanted)
             except GnError:

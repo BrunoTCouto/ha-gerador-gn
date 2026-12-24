@@ -1,11 +1,17 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_USER,
+    ConfigEntryState,
+    OperationNotAllowed,
+)
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -254,6 +260,67 @@ async def test_start_cancelled_before_leaving_does_not_leave(hass, make_entry, b
         await asyncio.gather(caller, return_exceptions=True)
         await hass.async_block_till_done()
     assert board.commands == []
+
+
+@asynccontextmanager
+async def start_in_flight(hass, entry):
+    """Aperta "ligar" e cancela com o pedido já no ar; a resposta só chega na saída."""
+    client = entry.runtime_data.client
+    exchange, sent, answer = client._exchange, asyncio.Event(), asyncio.Event()
+
+    async def slow(request):
+        text = await exchange(request)
+        if "LIGARGERA" in request:
+            sent.set()
+            await answer.wait()
+        return text
+
+    client._exchange = slow
+    await entry.runtime_data.status.async_request_refresh()  # a próxima releitura fica para depois
+    caller = asyncio.create_task(press(hass, "ligar"))
+    await sent.wait()
+    caller.cancel()
+    try:
+        yield
+    finally:
+        answer.set()
+        await asyncio.gather(caller, return_exceptions=True)
+
+
+async def test_cancelled_in_flight_does_not_allow_a_second_start(hass, make_entry, board, caplog):
+    entry = await make_entry()
+    board.ignored.add("LIGARGERA")  # durante a partida o status ainda diz desligado
+    board.mute.add("LIGARGERA")
+    async with start_in_flight(hass, entry):
+        second = asyncio.create_task(press(hass, "ligar"))
+        await asyncio.wait({second}, timeout=1)
+    with pytest.raises(ServiceValidationError) as err:
+        await second
+    assert err.value.translation_key == "busy"
+    await hass.async_block_till_done()
+    assert board.commands == ["LIGARGERA&"]
+    assert "Comando ao gerador terminou com erro" in caplog.text  # ninguém mais veria
+
+
+async def test_reload_waits_for_the_request_in_flight(hass, make_entry, board):
+    entry = await make_entry()
+    async with start_in_flight(hass, entry):
+        reload = asyncio.create_task(hass.config_entries.async_reload(entry.entry_id))
+        await asyncio.sleep(0.05)
+        early = reload.done()
+    assert not early
+    assert await reload
+    assert board.commands == ["LIGARGERA&"]
+    assert board.max_open == 1
+
+
+async def test_running_engine_never_gets_a_second_manual(hass, make_entry, board):
+    await make_entry()
+    board.set(remote="01")
+    board.effects["MODOMANUAL"] = {"running": "001"}
+    with pytest.raises(HomeAssistantError):
+        await press(hass, "voltar_ao_automatico")
+    assert board.commands == ["MODOMANUAL&"]
 
 
 @pytest.mark.parametrize("engine", ["000", "001"])
@@ -550,6 +617,17 @@ async def test_closing_the_form_does_not_stop_the_readings(
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
     assert state(hass, "binary_sensor", "rede_externa") == "on"
+
+
+async def test_entry_that_cannot_be_unloaded_is_explained(hass, make_entry, board):
+    entry = await make_entry()
+    result = await entry.start_reconfigure_flow(hass)
+    with patch.object(hass.config_entries, "async_unload", side_effect=OperationNotAllowed):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {CONF_HOST: "127.0.0.1", CONF_PORT: board.port, CONF_MODE: MODE_HTTP},
+        )
+    assert result["errors"] == {"base": "entry_busy"}
 
 
 async def test_failed_reconfigure_goes_back_to_the_old_data(hass, make_entry, board):

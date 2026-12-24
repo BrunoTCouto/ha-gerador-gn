@@ -25,6 +25,15 @@ class GnFormatError(GnError):
     """A resposta chegou corrompida ou cortada."""
 
 
+class GnTruncatedError(GnFormatError):
+    """A resposta veio menor que o tamanho anunciado; guarda o pedaço que chegou."""
+
+    def __init__(self, text: str) -> None:
+        """Guarda o que chegou."""
+        super().__init__("resposta cortada")
+        self.text = text
+
+
 class GnUnconfirmedError(GnError):
     """O pedido saiu sem confirmação: não dá para saber se a placa executou."""
 

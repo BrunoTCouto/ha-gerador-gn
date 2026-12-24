@@ -12,9 +12,9 @@ from .models import (
     Command,
     GnAuthError,
     GnError,
-    GnFormatError,
     GnSchedule,
     GnStatus,
+    GnTruncatedError,
     GnUnconfirmedError,
     encode_clock,
     encode_timer,
@@ -64,7 +64,12 @@ class GnClient(ABC):
         async with self._lock:
             if self._stopped:
                 raise GnError("cliente encerrado")
-            text = await self._exchange(f"/?{self._password}*{query}")
+            try:
+                text = await self._exchange(f"/?{self._password}*{query}")
+            except GnTruncatedError as err:
+                if "ERRS&" not in err.text:
+                    raise
+                text = err.text
         if "ERRS&" in text:
             raise GnAuthError("senha recusada pela placa")
         return text
@@ -78,8 +83,8 @@ class GnClient(ABC):
     async def _confirm(self, query: str, *accepted: str) -> None:
         try:
             text = await self._request(query)
-        except GnFormatError as err:
-            raise GnUnconfirmedError(str(err)) from err
+        except GnTruncatedError as err:
+            text = err.text  # a confirmação inteira vale, mesmo com o tamanho anunciado errado
         if not any(reply in text for reply in accepted):
             raise GnUnconfirmedError(f"a placa não confirmou {query.partition('&')[0]}")
 
@@ -150,5 +155,5 @@ class GnHttpClient(GnClient):
                     if _missing(data) == 0:
                         break
         if _missing(data):
-            raise GnFormatError("resposta cortada")
+            raise GnTruncatedError(data.decode("latin-1"))
         return data

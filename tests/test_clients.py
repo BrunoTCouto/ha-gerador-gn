@@ -76,6 +76,29 @@ async def test_reply_shorter_than_announced_is_an_error(monkeypatch):
     server.close()
 
 
+@pytest.mark.parametrize("extra", [-4, 0, 3])
+async def test_confirmation_counts_whatever_the_announced_size(monkeypatch, extra):
+    monkeypatch.setattr(api, "TIMEOUT", 0.2)
+    text = "CMOK&"
+
+    async def answer(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        body = f"\r\n{text}\r\n\r\n"
+        size = len(body) + extra
+        writer.write(f"HTTP/1.0 200 OK\r\nContent-Length: {size}\r\n\r\n{body}".encode())
+        await writer.drain()
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    client = GnHttpClient("127.0.0.1", server.sockets[0].getsockname()[1], PASSWORD)
+    await client.command(Command.START)
+    text = "ERRS&"
+    with pytest.raises(GnAuthError):
+        await client.status()
+    server.close()
+
+
 async def test_close_waits_for_the_request_in_progress(board, monkeypatch):
     monkeypatch.setattr(api, "TIMEOUT", 0.3)
     board.silent.add("STATUSPAGO")
