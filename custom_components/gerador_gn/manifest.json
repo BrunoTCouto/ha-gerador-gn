@@ -1,6 +1,10 @@
 {
   "domain": "gerador_gn",
   "name": "GN Automação (gerador)",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "codeowners": [
     "@BrunoTCouto"
   ],

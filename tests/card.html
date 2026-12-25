@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<style>
+  body { margin: 0; --ha-card-background: #1c1c1c; --green-color: #4caf50; }
+  #cards { display: grid; gap: 8px; width: 360px; }
+  ha-card { display: block; }
+</style>
+<div id="cards"></div>
+<script type="module">
+// roda num Chrome de verdade; test_card.py serve esta página e recebe o resultado
+const results = [];
+const check = (name, value) => results.push([name, !!value]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const report = (body) => fetch("/result", { method: "POST", body: JSON.stringify(body) });
+addEventListener("error", (e) => report([[`erro: ${e.message}`, false]]));
+addEventListener("unhandledrejection", (e) => report([[`erro: ${e.reason}`, false]]));
+
+const TYPE = "gerador-gn-hold-button";
+const HOLD = 0.5;
+const calls = [];
+const toasts = [];
+let refuse = false;
+let language = "pt-BR";
+const states = {
+  "button.ligar": { state: "unknown", attributes: { friendly_name: "Gerador Ligar" } },
+  "button.fora": { state: "unavailable", attributes: {} },
+  "binary_sensor.frio": { state: "off", attributes: {} },
+};
+const hass = () => ({
+  language,
+  states: { ...states },
+  entities: { "button.ligar": { platform: "gerador_gn" } },
+  callService: async (domain, service, data) => {
+    calls.push(`${domain}.${service} ${data.entity_id}`);
+    await wait(20);
+    if (refuse) throw new Error("recusado");
+  },
+});
+addEventListener("hass-notification", (e) => toasts.push(e.detail.message));
+
+await import("/hold-button-card.js");
+const Card = customElements.get(TYPE);
+const make = (config = {}) => {
+  const element = document.createElement(TYPE);
+  element.setConfig({ entity: "button.ligar", name: "Ligar", seconds: HOLD, ...config });
+  element.hass = hass();
+  document.querySelector("#cards").append(element);
+  return element;
+};
+const pointer = (element, type, at = {}) => {
+  const box = element._card.getBoundingClientRect();
+  element._card.dispatchEvent(new PointerEvent(type, {
+    isPrimary: true, button: 0, pointerId: 1, bubbles: true, clientX: box.x + 9, clientY: box.y + 9, ...at,
+  }));
+};
+const throws = (config) => {
+  try { document.createElement(TYPE).setConfig(config); return false; } catch { return true; }
+};
+// começa a segurar, interrompe no meio e devolve quantos comandos saíram
+const interrupted = async (element, interrupt) => {
+  const before = calls.length;
+  pointer(element, "pointerdown");
+  await wait(150);
+  const started = element._card.classList.contains("segurando");
+  interrupt();
+  await wait(HOLD * 1000 + 200);
+  return started && calls.length === before;
+};
+const hold = async (element) => {
+  const before = calls.length;
+  pointer(element, "pointerdown");
+  await wait(HOLD * 1000 + 250);
+  pointer(element, "pointerup");
+  await wait(60);
+  return calls.length - before;
+};
+
+const card = make();
+check("o padrão é 10 segundos", make({ seconds: undefined })._ms === 10000);
+check("tempo zero, negativo ou inválido é recusado",
+  throws({ entity: "button.a", seconds: 0 }) && throws({ entity: "button.a", seconds: -1 }) && throws({ entity: "button.a", seconds: "x" }));
+check("só aceita entidade de botão", throws({}) && throws({ entity: "switch.a" }));
+
+check("toque curto não dispara", await interrupted(card, () => pointer(card, "pointerup")));
+check("toque curto explica o que fazer", toasts.at(-1) === "Segure por 0.5 segundos");
+check("dedo fora do botão cancela", await interrupted(card, () => pointer(card, "pointermove", { clientX: 900, clientY: 900 })));
+check("rolar a tela cancela", await interrupted(card, () => pointer(card, "pointercancel")));
+check("segundo dedo cancela", await interrupted(card, () => pointer(card, "pointerdown", { isPrimary: false, pointerId: 2 })));
+check("sair do app cancela", await interrupted(card, () => dispatchEvent(new Event("blur"))));
+check("sair da tela cancela", await interrupted(card, () => card.remove()));
+document.querySelector("#cards").append(card);
+check("perder a placa cancela", await interrupted(card, () => {
+  states["button.ligar"] = { ...states["button.ligar"], state: "unavailable" };
+  card.hass = hass();
+}));
+states["button.ligar"] = { ...states["button.ligar"], state: "unknown" };
+card.hass = hass();
+
+check("segurar até o fim dispara uma vez só", (await hold(card)) === 1 && calls.at(-1) === "button.press button.ligar");
+check("avisa que foi feito", toasts.at(-1) === "Ligar: feito");
+{
+  const before = calls.length;
+  pointer(card, "pointerdown");
+  await wait(HOLD * 1000 * 3);
+  pointer(card, "pointerup");
+  check("continuar segurando não repete", calls.length === before + 1);
+}
+{
+  const before = calls.length;
+  pointer(card, "pointerdown");
+  await wait(200);
+  card.hass = hass();
+  await wait(HOLD * 1000);
+  pointer(card, "pointerup");
+  check("atualização de estado no meio não atrapalha", calls.length === before + 1);
+}
+{
+  const before = toasts.length;
+  refuse = true;
+  await hold(card);
+  refuse = false;
+  check("recusa não diz que deu certo", toasts.length === before && card._nome.textContent === "Ligar");
+}
+{
+  const before = calls.length;
+  const key = (type, options = {}) => card._card.dispatchEvent(new KeyboardEvent(type, { key: " ", ...options }));
+  key("keydown");
+  await wait(150);
+  key("keyup");
+  await wait(HOLD * 1000);
+  check("teclado: soltar antes não dispara", calls.length === before);
+  key("keydown");
+  for (let i = 0; i < 8; i++) { await wait(100); key("keydown", { repeat: true }); }
+  key("keyup");
+  check("teclado: segurar dispara uma vez", calls.length === before + 1);
+}
+{
+  card.preview = true;
+  check("com o painel em edição não dispara", (await hold(card)) === 0);
+  card.preview = false;
+}
+{
+  const rule = { entity: "binary_sensor.frio", state: "off", text: "Ligue o gerador antes" };
+  const blocked = make({ blocked: [rule] });
+  check("bloqueado não dispara e explica", (await hold(blocked)) === 0 && toasts.at(-1) === rule.text);
+  check("bloqueado fica apagado", blocked._card.classList.contains("fora") && !card._card.classList.contains("fora"));
+  states["binary_sensor.frio"].state = "on";
+  blocked.hass = hass();
+  check("desbloqueado dispara", (await hold(blocked)) === 1);
+  check("bloquear no meio cancela", await interrupted(blocked, () => {
+    states["binary_sensor.frio"].state = "off";
+    blocked.hass = hass();
+  }));
+}
+check("botão indisponível não dispara e explica",
+  (await hold(make({ entity: "button.fora" }))) === 0 && toasts.at(-1) === "Sem comunicação com a placa");
+{
+  const unnamed = make({ name: undefined });
+  check("sem nome usa o da entidade", unnamed._nome.textContent === "Gerador Ligar");
+  unnamed.setConfig({ entity: "button.ligar", name: "Outro" });
+  check("editar o cartão troca o nome na hora", unnamed._nome.textContent === "Outro");
+}
+{
+  const hostile = make({ name: "<img src=x onerror=alert(1)>", warning: "<b>x</b>" });
+  check("texto da configuração não vira HTML", !hostile.shadowRoot.querySelector("img, b"));
+}
+language = "en";
+const english = make();
+await interrupted(english, () => pointer(english, "pointerup"));
+check("em inglês fala inglês", toasts.at(-1) === "Hold for 0.5 seconds");
+
+const form = Card.getConfigForm();
+const fields = form.schema.flatMap((f) => f.schema || [f]).map((f) => f.name);
+check("editor cobre todas as opções",
+  ["entity", "name", "icon", "color", "seconds", "horizontal", "warning", "blocked", "highlight"].every((f) => fields.includes(f)));
+check("todo campo do editor tem nome", form.schema.flatMap((f) => f.schema || [f]).every((f) => form.computeLabel(f)));
+check("cartão novo já escolhe um botão da integração", Card.getStubConfig(hass()).entity === "button.ligar");
+check("aparece na lista de cartões", window.customCards.filter((c) => c.type === TYPE).length === 1);
+await report(results);
+</script>
+</html>
