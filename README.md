@@ -60,7 +60,8 @@ bloqueio o gerador não parte, nem na falta de energia.**
 
 A integração já traz um cartão para o painel que só envia o comando depois de 10 segundos
 segurando. Soltar, arrastar o dedo para fora, rolar a tela ou sair do app cancela. Em Editar
-painel, Adicionar cartão, procure "GN Automação: botão de segurar". Tudo pode ser ajustado no
+painel, Adicionar cartão, procure "GN Automação: botão de segurar". Se não aparecer logo depois
+de instalar ou atualizar, recarregue a página ou feche e abra o app. Tudo pode ser ajustado no
 editor visual, ou em YAML:
 
 ```yaml
@@ -78,11 +79,11 @@ blocked:
 | Opção | O que faz |
 |---|---|
 | `entity` | Botão apertado no fim. Obrigatória |
-| `name`, `icon`, `color` | Aparência. Sem `name`, usa o nome da entidade |
-| `seconds` | Tempo segurando. Padrão: 10 |
+| `name`, `icon`, `color` | Aparência. Sem `name`, usa o nome da entidade. `color` aceita cor do Home Assistant (`green`) ou do CSS (`"#ff0000"`) |
+| `seconds` | Tempo segurando, 1 no mínimo. Padrão: 10 |
 | `horizontal` | Ícone ao lado do nome, na altura de um cartão comum |
 | `warning` | Aviso fixo embaixo do nome |
-| `blocked` | Lista de `entity`, `state` e `text`. Se alguma bater, o botão apaga e o toque só mostra o texto |
+| `blocked` | Lista de `entity`, `state` e `text`. Se alguma bater, o botão apaga e o toque só mostra o texto. Entidade que não existe também bloqueia |
 | `highlight` | Lista de `entity` e `state`. O ícone só acende se alguma bater |
 
 O cartão protege o painel. Uma automação, a página do dispositivo ou a API continuam apertando

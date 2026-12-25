@@ -64,7 +64,8 @@ jobs:
 
   release:
     name: 🚀 Release
-    needs: [test, hassfest, hacs]
+    # o HACS fica de fora: ele fora do ar não pode travar uma correção
+    needs: [test, hassfest]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10

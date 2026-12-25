@@ -1,16 +1,18 @@
 /* Cartão de botão que só dispara depois de segurar por N segundos (padrão 10).
  * type: custom:gerador-gn-hold-button
  * entity: button.x        entidade apertada no fim (button.press)
- * name, icon, color       color: nome de cor do Home Assistant (green, red, amber...)
+ * name, icon, color       color: nome de cor do Home Assistant (green, red...) ou do CSS (#ff0000)
  * warning                 linha fixa de aviso embaixo do nome
  * horizontal              ícone ao lado do nome
- * seconds                 tempo segurando
+ * seconds                 tempo segurando, 1 no mínimo
  * blocked                 lista de {entity, state, text}: botão apagado, e o toque só mostra o texto
  * highlight               lista de {entity, state}: sem nenhuma verdadeira, o ícone fica apagado
  */
 const TYPE = "gerador-gn-hold-button";
 const SECONDS = 10;
 const SLIP = 24; // folga em px para o dedo sair da borda
+const STEP = 200; // máximo que uma volta do relógio soma, em ms
+const FROZEN = 2000; // página parada por mais que isso: cancela
 
 const TEXTS = {
   pt: {
@@ -21,6 +23,7 @@ const TEXTS = {
     done: "{name}: feito",
     unavailable: "Sem comunicação com a placa",
     blocked: "Agora não dá para usar este botão",
+    missing: "Bloqueado: a entidade {name} não existe",
     title: "GN Automação: botão de segurar",
     description: "Só envia o comando depois de segurar, para um toque sem querer não ligar o gerador.",
     entity: "Botão",
@@ -44,6 +47,7 @@ const TEXTS = {
     done: "{name}: done",
     unavailable: "No communication with the board",
     blocked: "This button cannot be used right now",
+    missing: "Blocked: entity {name} does not exist",
     title: "GN Automação: hold button",
     description: "Only sends the command after a long hold, so a stray tap cannot start the generator.",
     entity: "Button",
@@ -65,6 +69,22 @@ const translate = (language, key, values = {}) => {
   const texts = /^pt/i.test(language || "") ? TEXTS.pt : TEXTS.en;
   return Object.entries(values).reduce((text, [k, v]) => text.replace(`{${k}}`, () => v), texts[key]);
 };
+// sem aspas no YAML, on e off chegam como verdadeiro e falso
+const stateText = (value) => (value === true ? "on" : value === false ? "off" : String(value));
+const readRules = (list, option) => {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list)) throw new Error(`${option}: [{entity, state}]`);
+  return list.map((rule) => {
+    if (!rule?.entity || rule.state === undefined || rule.state === null || rule.state === "") {
+      throw new Error(`${option}: [{entity, state}]`);
+    }
+    return { ...rule, state: stateText(rule.state) };
+  });
+};
+const cssColor = (color) => {
+  if (/^[a-z][a-z-]*$/.test(color)) return `var(--${color}-color, ${color})`;
+  return CSS.supports("color", color) ? color : "var(--primary-color)";
+};
 const pageLanguage = () =>
   document.querySelector("home-assistant")?.hass?.language || document.documentElement.lang || navigator.language;
 
@@ -72,7 +92,8 @@ class HoldButtonCard extends HTMLElement {
   setConfig(config) {
     if (!String(config.entity || "").startsWith("button.")) throw new Error("entity: button.*");
     const seconds = Number(config.seconds ?? SECONDS);
-    if (!(seconds > 0)) throw new Error("seconds: > 0");
+    if (!(seconds >= 1)) throw new Error("seconds: >= 1");
+    this._rules = { blocked: readRules(config.blocked, "blocked"), highlight: readRules(config.highlight, "highlight") };
     this._config = config;
     this._ms = seconds * 1000;
     if (this._root) {
@@ -212,7 +233,7 @@ class HoldButtonCard extends HTMLElement {
     this._nome = this._root.querySelector(".nome");
     this._conta = this._root.querySelector(".conta");
     this._card.classList.toggle("lado", !!c.horizontal);
-    this._card.style.setProperty("--cor", `var(--${c.color || "primary"}-color)`);
+    this._card.style.setProperty("--cor", cssColor(String(c.color || "primary")));
     this._root.querySelector("ha-icon").setAttribute("icon", c.icon || "mdi:gesture-tap-hold");
     this._root.querySelector(".aviso").textContent = c.warning || "";
 
@@ -225,6 +246,7 @@ class HoldButtonCard extends HTMLElement {
     });
     card.addEventListener("pointermove", (e) => {
       if (this._pointer !== e.pointerId) return;
+      if (!(e.buttons & 1)) return this._cancel();
       const r = card.getBoundingClientRect();
       const fora = e.clientX < r.left - SLIP || e.clientX > r.right + SLIP
         || e.clientY < r.top - SLIP || e.clientY > r.bottom + SLIP;
@@ -238,7 +260,7 @@ class HoldButtonCard extends HTMLElement {
       if (this._since && performance.now() - this._since > 300 && e.cancelable) e.preventDefault();
     }, { passive: false });
     card.addEventListener("keydown", (e) => {
-      if (e.key !== " " && e.key !== "Enter") return;
+      if ((e.key !== " " && e.key !== "Enter") || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
       card.classList.add("teclado");
       if (!e.repeat) this._start(null);
@@ -257,13 +279,14 @@ class HoldButtonCard extends HTMLElement {
   }
 
   _blocked() {
-    return (this._config.blocked || []).find((rule) => this._is(rule));
+    // regra apontando para entidade que não existe bloqueia: pior seria a trava sumir calada
+    return this._rules.blocked.find((rule) => !this._hass.states[rule.entity] || this._is(rule));
   }
 
   _update() {
-    const { highlight } = this._config;
+    const { highlight } = this._rules;
     const off = !this._available() || !!this._blocked();
-    const quiet = highlight && !highlight.some((r) => this._is(r));
+    const quiet = highlight.length > 0 && !highlight.some((r) => this._is(r));
     this._card.classList.toggle("apagado", !!(off || quiet));
     this._card.classList.toggle("fora", off);
     this._card.setAttribute("aria-disabled", String(off));
@@ -277,12 +300,17 @@ class HoldButtonCard extends HTMLElement {
     if (this._since || this._sending || this.preview) return;
     if (!this._available()) return this._toast(this._t("unavailable"));
     const rule = this._blocked();
-    if (rule) return this._toast(rule.text || this._t("blocked"));
-    this._pointer = pointer;
-    if (pointer !== null) {
-      try { this._card.setPointerCapture(pointer); } catch (_) { /* o dedo já saiu */ }
+    if (rule) {
+      const missing = !this._hass.states[rule.entity];
+      return this._toast(missing ? this._t("missing", { name: rule.entity }) : rule.text || this._t("blocked"));
     }
-    this._since = performance.now();
+    if (pointer !== null) {
+      // sem captura, soltar fora do cartão não chegaria aqui
+      try { this._card.setPointerCapture(pointer); } catch (_) { return; }
+    }
+    this._pointer = pointer;
+    this._since = this._last = performance.now();
+    this._held = 0;
     this._card.classList.add("segurando");
     this._nome.textContent = this._t("holding");
     this._haptic("light");
@@ -291,7 +319,13 @@ class HoldButtonCard extends HTMLElement {
 
   _tick() {
     if (!this._since) return;
-    const passed = performance.now() - this._since;
+    const now = performance.now();
+    const gap = now - this._last;
+    if (gap > FROZEN || this.preview) return this._cancel();
+    // com a página travada, o aviso de que o dedo saiu ainda está na fila: só vale o tempo visto
+    this._held += Math.min(gap, STEP);
+    this._last = now;
+    const passed = this._held;
     const left = Math.ceil((this._ms - passed) / 1000);
     this._card.style.setProperty("--p", `${Math.min(100, (passed / this._ms) * 100)}%`);
     if (this._conta.textContent !== String(Math.max(left, 1))) this._conta.textContent = Math.max(left, 1);
@@ -343,7 +377,9 @@ class HoldButtonCard extends HTMLElement {
   }
 }
 
-if (!customElements.get(TYPE)) {
+// o Home Assistant troca window.customElements ao iniciar: registrado antes disso, o cartão some
+customElements.whenDefined("home-assistant").then(() => {
+  if (customElements.get(TYPE)) return;
   customElements.define(TYPE, HoldButtonCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
@@ -352,4 +388,4 @@ if (!customElements.get(TYPE)) {
     description: translate(pageLanguage(), "description"),
     documentationURL: "https://github.com/BrunoTCouto/ha-gerador-gn#botão-de-segurar",
   });
-}
+});
