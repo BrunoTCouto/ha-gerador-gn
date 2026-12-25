@@ -1,4 +1,4 @@
-name: CI e release
+name: 🧪 CI e release
 
 on:
   push:
@@ -14,33 +14,45 @@ permissions:
 
 jobs:
   test:
+    name: 🧪 Testes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 📥 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: 🐍 Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: requirements_test.txt
-      - run: pip install -r requirements_test.txt
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy custom_components/gerador_gn
-      - run: python -m pytest -q --timeout 30
+      - name: 📦 Dependências
+        run: pip install -r requirements_test.txt
+      - name: 🧹 Lint
+        run: ruff check .
+      - name: 🎨 Formatação
+        run: ruff format --check .
+      - name: 🔎 Tipos
+        run: mypy custom_components/gerador_gn
+      - name: 🧪 Testes
+        run: python -m pytest -q --timeout 30
 
   hassfest:
+    name: 🏠 Hassfest
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 📥 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
+      - name: 🏠 Validar a integração
+        uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
 
   release:
+    name: 🚀 Release
     needs: [test, hassfest]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -50,13 +62,15 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 📥 Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - name: 🟢 Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ">=26.13 <27"
-      - name: semantic-release
+      - name: 🚀 semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
