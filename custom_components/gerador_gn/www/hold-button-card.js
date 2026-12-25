@@ -260,7 +260,10 @@ class HoldButtonCard extends HTMLElement {
       if (this._since && performance.now() - this._since > 300 && e.cancelable) e.preventDefault();
     }, { passive: false });
     card.addEventListener("keydown", (e) => {
-      if ((e.key !== " " && e.key !== "Enter") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key !== " " && e.key !== "Enter") || e.metaKey || e.ctrlKey || e.altKey) {
+        // no Mac, com Cmd apertado o aviso de que a tecla foi solta pode não vir
+        return this._cancel();
+      }
       e.preventDefault();
       card.classList.add("teclado");
       if (!e.repeat) this._start(null);

@@ -83,10 +83,12 @@ const interrupted = async (element, interrupt) => {
   await wait(HOLD * 1000 + 200);
   return started && calls.length === before;
 };
+// espera o comando sair, com folga para máquina lenta
+const sent = async (before) => { for (let i = 0; i < 100 && calls.length === before; i++) await wait(50); };
 const hold = async (element) => {
   const before = calls.length;
   pointer(element, "pointerdown");
-  await wait(HOLD * 1000 + 250);
+  if (element._card.classList.contains("segurando")) await sent(before);
   pointer(element, "pointerup");
   await wait(60);
   return calls.length - before;
@@ -125,12 +127,14 @@ check("entrar em edição no meio cancela", await interrupted(card, () => { card
 card.preview = false;
 {
   const before = calls.length;
-  pointer(card, "pointerdown");
+  const jammed = make();
+  jammed._ms = 1500;
+  pointer(jammed, "pointerdown");
   await wait(150);
-  for (const end = performance.now() + HOLD * 1000 + 300; performance.now() < end;); // página travada
+  for (const end = performance.now() + 1800; performance.now() < end;); // página travada
   await wait(60); // o relógio do cartão roda antes de chegar o aviso de que o dedo saiu
-  pointer(card, "pointerup");
-  await wait(HOLD * 1000 + 100);
+  pointer(jammed, "pointerup");
+  await wait(300);
   check("soltar com a página travada não dispara", calls.length === before);
 }
 {
@@ -178,7 +182,7 @@ check("avisa que foi feito", toasts.at(-1) === "Ligar: feito");
   pointer(card, "pointerdown");
   await wait(200);
   card.hass = hass();
-  await wait(HOLD * 1000);
+  await sent(before);
   pointer(card, "pointerup");
   check("atualização de estado no meio não atrapalha", calls.length === before + 1);
 }
@@ -198,12 +202,19 @@ check("avisa que foi feito", toasts.at(-1) === "Ligar: feito");
   await wait(HOLD * 1000);
   check("teclado: soltar antes não dispara", calls.length === before);
   key("keydown");
-  for (let i = 0; i < 8; i++) { await wait(100); key("keydown", { repeat: true }); }
+  for (let i = 0; i < 100 && calls.length === before; i++) { await wait(50); key("keydown", { repeat: true }); }
+  await wait(HOLD * 1000);
+  key("keydown", { repeat: true });
   key("keyup");
   check("teclado: segurar dispara uma vez", calls.length === before + 1);
   key("keydown", { metaKey: true });
   await wait(HOLD * 1000 + 200);
   check("teclado: atalho com Cmd não conta", calls.length === before + 1);
+  key("keydown");
+  await wait(150);
+  key("keydown", { key: "Meta", metaKey: true });
+  await wait(HOLD * 1000 + 200);
+  check("teclado: outra tecla no meio cancela", calls.length === before + 1);
 }
 {
   card.preview = true;
