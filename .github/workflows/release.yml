@@ -51,8 +51,20 @@ jobs:
       - name: 🏠 Validar a integração
         uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master
 
+  hacs:
+    name: 🛒 HACS
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 🛒 Validar o repositório
+        uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+        with:
+          category: integration
+          comment: "false"
+
   release:
     name: 🚀 Release
+    # o HACS fica de fora: ele fora do ar não pode travar uma correção
     needs: [test, hassfest]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

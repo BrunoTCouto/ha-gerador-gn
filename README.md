@@ -42,8 +42,8 @@ Leia antes de usar:
   passar por manual e voltar. O botão **Voltar ao automático** faz essa sequência, com a carga
   na rede e o gerador desligado. Vale criar um alerta para `binary_sensor.gerador_modo_remoto`.
 - **Em manual o gerador não parte na falta de energia.**
-- A página do dispositivo não pede confirmação ao tocar num botão. No painel, use a opção
-  `confirmation` do cartão.
+- A página do dispositivo não pede confirmação ao tocar num botão. No painel, use o
+  [botão de segurar](#botão-de-segurar).
 - Antes de cada comando a integração lê o status e aplica as travas do app: não liga nem
   desliga em resfriamento, não desliga com a casa no gerador, manda um comando por vez e
   nunca repete sozinha um comando de partida.
@@ -55,6 +55,39 @@ Leia antes de usar:
 
 A ação `gerador_gn.definir_programacao` grava a partida programada ou o bloqueio. **No
 bloqueio o gerador não parte, nem na falta de energia.**
+
+### Botão de segurar
+
+A integração já traz um cartão para o painel que só envia o comando depois de 10 segundos
+segurando. Soltar, arrastar o dedo para fora, rolar a tela ou sair do app cancela. Em Editar
+painel, Adicionar cartão, procure "GN Automação: botão de segurar". Se não aparecer logo depois
+de instalar ou atualizar, recarregue a página ou feche e abra o app. Tudo pode ser ajustado no
+editor visual, ou em YAML:
+
+```yaml
+type: custom:gerador-gn-hold-button
+entity: button.gerador_ligar
+name: Ligar gerador
+icon: mdi:play
+color: green
+blocked:
+  - entity: binary_sensor.gerador_resfriamento
+    state: "on"
+    text: O gerador está resfriando. Aguarde
+```
+
+| Opção | O que faz |
+|---|---|
+| `entity` | Botão apertado no fim. Obrigatória |
+| `name`, `icon`, `color` | Aparência. Sem `name`, usa o nome da entidade. `color` aceita cor do Home Assistant (`green`) ou do CSS (`"#ff0000"`) |
+| `seconds` | Tempo segurando, 1 no mínimo. Padrão: 10 |
+| `horizontal` | Ícone ao lado do nome, na altura de um cartão comum |
+| `warning` | Aviso fixo embaixo do nome |
+| `blocked` | Lista de `entity`, `state` e `text`. Se alguma bater, o botão apaga e o toque só mostra o texto. Entidade que não existe também bloqueia |
+| `highlight` | Lista de `entity` e `state`. O ícone só acende se alguma bater |
+
+O cartão protege o painel. Uma automação, a página do dispositivo ou a API continuam apertando
+o botão na hora.
 
 ### Segurança da rede
 
@@ -106,8 +139,9 @@ conexão. Senha errada: `ERRS&`. Comando aceito: `CMOK&`. Tempo gravado: `GVOK&`
 Dias: 1 ativa a programação; some domingo 2, segunda 4, terça 8, quarta 16, quinta 32, sexta
 64, sábado 128.
 
-A leitura (`STATUSPAGO&` e `PROGRAMARELO&`) foi conferida numa placa Es2020-44. Os comandos e
-as gravações foram testados só numa placa simulada.
+A leitura (`STATUSPAGO&` e `PROGRAMARELO&`) e o acerto do relógio (`RECEBERELO&`) foram
+conferidos numa placa Es2020-44. Os outros comandos e gravações foram testados só numa placa
+simulada.
 
 ## Desenvolvimento
 
@@ -115,3 +149,6 @@ as gravações foram testados só numa placa simulada.
 pip install -r requirements_test.txt
 ruff check . && ruff format --check . && mypy custom_components/gerador_gn && pytest
 ```
+
+Os testes do cartão rodam num Chrome de verdade, sem janela. Sem Chrome na máquina eles são
+pulados; na esteira, são obrigatórios.

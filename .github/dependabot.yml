@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # as actions são travadas por commit: isto avisa quando sai versão nova, num PR só por mês
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

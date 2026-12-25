@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .card import async_setup_card
 from .clients import create_client
 from .const import DOMAIN
 from .coordinator import GnConfigEntry, GnCoordinator, GnRuntimeData, GnScheduleCoordinator
@@ -17,8 +18,9 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Registra as ações, que existem mesmo com a placa fora do ar."""
+    """Registra as ações e o cartão, que existem mesmo com a placa fora do ar."""
     async_setup_services(hass)
+    await async_setup_card(hass)
     return True
 
 
