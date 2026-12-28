@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+import probatio as vol
 import pytest
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
@@ -551,6 +552,13 @@ async def test_form_refuses_injection(hass, board, field, value):
     assert result["type"] is FlowResultType.FORM
     assert field in result["errors"]
     assert board.requests == []
+
+
+async def test_user_form_does_not_suggest_a_password(hass):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    key = next(key for key in result["data_schema"].schema if key == CONF_PASSWORD)
+    assert key.default is vol.UNDEFINED
+    assert key.description is None
 
 
 async def test_user_flow(hass, board):

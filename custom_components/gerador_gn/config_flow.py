@@ -36,7 +36,6 @@ from .const import (
     CONF_CONTROL,
     CONF_MODE,
     CONF_TANK,
-    DEFAULT_PASSWORD,
     DEFAULT_PORT,
     DOMAIN,
     MODE_ESP,
@@ -68,7 +67,8 @@ _MODE: dict[Any, Any] = {
 USER_SCHEMA = vol.Schema(
     {
         **_CONNECTION,
-        vol.Required(CONF_PASSWORD, default=DEFAULT_PASSWORD): _PASSWORD_SELECTOR,
+        # sem valor sugerido: com 00000000 a placa adota como senha a próxima que chegar
+        vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
         **_MODE,
     }
 )

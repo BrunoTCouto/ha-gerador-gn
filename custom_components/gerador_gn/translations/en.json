@@ -13,7 +13,7 @@
         "data_description": {
           "host": "Address of the serial-to-Ethernet converter.",
           "port": "TCP Server port set on the converter.",
-          "password": "8 letters or numbers. The factory password is 00000000.",
+          "password": "8 letters or numbers. If the board still has the factory password (00000000), choose your own: it stores the first one it receives. Do not use 00000000, a request cut short can change the password by itself.",
           "modo": "Depends on the board firmware. Remote control only works in direct mode."
         }
       },
@@ -40,7 +40,7 @@
           "password": "Board password"
         },
         "data_description": {
-          "password": "8 letters or numbers. The factory password is 00000000."
+          "password": "8 letters or numbers. If the board was reset, the password typed here becomes its password. Do not use 00000000."
         }
       }
     },

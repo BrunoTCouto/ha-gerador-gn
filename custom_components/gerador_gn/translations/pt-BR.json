@@ -13,7 +13,7 @@
         "data_description": {
           "host": "Endereço do conversor serial-Ethernet.",
           "port": "Porta do TCP Server configurada no conversor.",
-          "password": "8 letras ou números. A senha de fábrica é 00000000.",
+          "password": "8 letras ou números. Se a placa ainda está com a senha de fábrica (00000000), escolha uma senha sua: ela grava a primeira que receber. Não use 00000000, um pedido cortado pode trocar a senha sozinho.",
           "modo": "Depende do firmware da placa. O controle remoto só funciona no modo direto."
         }
       },
@@ -40,7 +40,7 @@
           "password": "Senha da placa"
         },
         "data_description": {
-          "password": "8 letras ou números. A senha de fábrica é 00000000."
+          "password": "8 letras ou números. Se a placa foi resetada, a senha digitada aqui passa a ser a dela. Não use 00000000."
         }
       }
     },
