@@ -114,7 +114,14 @@ Depois, use a mesma senha no app da GN.
 
 **Placa que já tem outra senha.** Não há pedido conhecido que troque a senha pela rede: é preciso
 resetar a placa. Apague a entrada da integração antes, senão a próxima leitura grava a senha antiga
-de novo. Depois do reset, adicione a integração com a senha nova e refaça as opções.
+de novo.
+
+1. Coloque a alavanca manual/automático em automático.
+2. Segure o botão verde da ignição por 20 segundos.
+3. Adicione a integração com a senha nova e refaça as opções.
+
+Esse reset foi feito em uma placa só, e os tempos gravados nela continuaram iguais. Em outro quadro
+o botão pode ser diferente.
 
 **Se a placa passou a recusar a senha sozinha** (`ERRS&`), ela pode ter gravado um pedaço de um
 pedido. Tente zeros seguidos do começo do pedido até dar 8 caracteres, como `0STATUSP`, ou resete a
