@@ -92,8 +92,33 @@ o botão na hora.
 ### Segurança da rede
 
 A placa fala HTTP sem criptografia, com uma senha de 8 caracteres na URL. Quem estiver na
-mesma rede e souber a senha liga o gerador. Troque a senha de fábrica, não abra a porta do
-conversor para a internet e, se puder, deixe o conversor numa rede separada.
+mesma rede e souber a senha liga o gerador. [Defina uma senha sua](#senha-da-placa), não abra a
+porta do conversor para a internet e, se puder, deixe o conversor numa rede separada.
+
+## Senha da placa
+
+**Não use a senha de fábrica, 00000000.** Nas duas placas em que isso foi observado (firmwares
+gl2001-38 e Es2020-44), ela funciona como "sem senha": a placa grava como senha nova a primeira
+diferente que chegar, mesmo num pedido de leitura. Um pedido que chega cortado pela serial basta.
+Já aconteceu: de `00000000*STATUSPAGO&` sobrou `0STATUSPAGO&`, e a senha virou `0STATUSP`.
+
+Com uma senha própria, a placa recusou centenas de senhas erradas sem trocar a dela.
+
+**Placa na senha de fábrica.** Feche o app da GN e, com a rede elétrica presente:
+
+- **Integração ainda não instalada:** adicione já com a senha que você escolheu, 8 letras ou
+  números. O primeiro pedido grava essa senha na placa.
+- **Integração instalada com 00000000:** use Reconfigurar e digite a senha nova.
+
+Depois, use a mesma senha no app da GN.
+
+**Placa que já tem outra senha.** Não há pedido conhecido que troque a senha pela rede: é preciso
+resetar a placa. Apague a entrada da integração antes, senão a próxima leitura grava a senha antiga
+de novo. Depois do reset, adicione a integração com a senha nova e refaça as opções.
+
+**Se a placa passou a recusar a senha sozinha** (`ERRS&`), ela pode ter gravado um pedaço de um
+pedido. Tente zeros seguidos do começo do pedido até dar 8 caracteres, como `0STATUSP`, ou resete a
+placa e defina a senha de novo.
 
 ## Ligação
 
@@ -108,7 +133,7 @@ Reconfigurar na integração: as entidades continuam as mesmas.
 
 No modo alternativo a integração mantém uma única conexão aberta com o conversor. Não deixe outro programa
 conectado ao mesmo tempo: com dois clientes a placa recebe respostas em dobro e pode se
-comportar mal (num teste ela passou a aceitar outra senha).
+comportar mal.
 
 ## Instalação
 
@@ -116,7 +141,8 @@ comportar mal (num teste ela passou a aceitar outra senha).
    `https://github.com/BrunoTCouto/ha-gerador-gn` como Integração.
 2. Instale "GN Automação (gerador)" e reinicie o Home Assistant.
 3. Configurações, Dispositivos e serviços, Adicionar integração, "GN Automação (gerador)".
-   Informe o IP do conversor, a porta e a senha de 8 caracteres da placa.
+   Informe o IP do conversor, a porta e a senha de 8 caracteres da placa. Se ela ainda está com a
+   senha de fábrica, leia antes [Senha da placa](#senha-da-placa).
 
 ## Protocolo
 

@@ -7,7 +7,6 @@ from datetime import timedelta
 
 DOMAIN = "gerador_gn"
 DEFAULT_PORT = 1351
-DEFAULT_PASSWORD = "00000000"  # noqa: S105 (senha de fábrica, está no manual da placa)
 
 CONF_MODE = "modo"
 MODE_HTTP = "http"  # placa responde HTTP sozinha (firmware com expansão Ethernet)
